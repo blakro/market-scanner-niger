@@ -34,7 +34,6 @@ MODELS_CACHE_SECONDS = 6 * 3600
 # photo du client quand le problème vient du service IA.
 ERROR_MESSAGES = {
     "no_key": "Clé API manquante. Ouvrez la section Configuration ci-dessus.",
-    "no_photo": "Aucune photo lisible. Ajoutez une photo JPG ou PNG du meuble.",
     "api_key": "Clé API refusée par Google. Vérifiez-la (section Configuration ci-dessus, ou "
                "secrets de l'application).",
     "overload": "Le service IA est momentanément surchargé. Réessayez dans quelques instants : "

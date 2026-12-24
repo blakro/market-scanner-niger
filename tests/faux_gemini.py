@@ -38,7 +38,7 @@ class FauxGemini:
     """reponses[modèle] (ou reponse, par défaut) peut être un rapport (dict), un texte brut,
     une erreur (code HTTP, message) ou une réponse bloquée par les filtres (None)."""
 
-    def __init__(self, port=0):
+    def __init__(self, port=0, bavard=False):
         self.modeles = ["gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
                         "gemini-2.5-pro", "gemini-4-argon", "gemini-3.8-flash-tts", "gemini-flash-latest"]
         self.reponse, self.reponses, self.delai, self.erreur_liste = RAPPORT, {}, 0, None
@@ -90,6 +90,9 @@ class FauxGemini:
                     return
                 modele = self.path.split("/models/")[1].split(":")[0]
                 faux.analyses.append((modele, corps))
+                if bavard:
+                    n_photos = len(corps["contents"][0]["parts"]) - 1
+                    print(f"Analyse n°{len(faux.analyses)} : {modele}, {n_photos} photo(s)", flush=True)
                 time.sleep(faux.delai)
                 reponse = faux.reponses.get(modele, faux.reponse)
                 if callable(reponse):
@@ -120,7 +123,7 @@ if __name__ == "__main__":
     options.add_argument("--port", type=int, default=9900)
     options.add_argument("--delai", type=float, default=3, help="durée de chaque analyse, en secondes")
     options = options.parse_args()
-    faux_gemini = FauxGemini(options.port)
+    faux_gemini = FauxGemini(options.port, bavard=True)
     faux_gemini.delai = options.delai
     print(f"Faux serveur Gemini : GOOGLE_GEMINI_BASE_URL={faux_gemini.url}", flush=True)
     faux_gemini.serveur.serve_forever()

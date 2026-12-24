@@ -2,7 +2,9 @@ import html
 import inspect
 import json
 import re
+import time
 import uuid
+from concurrent.futures import wait
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -10,14 +12,15 @@ from urllib.parse import quote
 import streamlit as st
 from PIL import Image
 
-from gaskiyar.gemini import ERROR_MESSAGES, AnalysisError, analyze_photos
+from gaskiyar.analyse import in_background, run_analysis
+from gaskiyar.gemini import ERROR_MESSAGES
 from gaskiyar.journal import Journal, is_configured
 from gaskiyar.photos import (
     AI_IMAGE_MAX_DIM, MAX_PHOTOS, image_to_data_uri, prepare_image_for_ai, to_jpeg,
 )
 from gaskiyar.rapport import (
-    VERDICTS, build_summary, esc, extract_json, fmt_fcfa, fmt_range, is_furniture_answer,
-    negotiation_plan, normalize_analysis, price_delta, price_verdict, refusal_reason, score_color,
+    NIAMEY_TIME, VERDICTS, build_summary, esc, fmt_fcfa, fmt_range, negotiation_plan, price_delta,
+    price_verdict, score_color,
 )
 
 # --- CONFIGURATION ---
@@ -71,38 +74,43 @@ inject_html("""
 """)
 
 # --- ÉTAT DE SESSION ---
-# Deux compteurs séparés : on peut vider la photo sans effacer le prix (ni les
-# précisions sur l'offre) déjà saisis.
-if "photo_version" not in st.session_state:
-    st.session_state.photo_version = 0
-if "price_version" not in st.session_state:
-    st.session_state.price_version = 0
-if "photo_cache" not in st.session_state:
-    st.session_state.photo_cache = {}
-if "last_analysis" not in st.session_state:
-    st.session_state.last_analysis = None
-if "processing" not in st.session_state:
-    st.session_state.processing = False
-if "scroll_to_result" not in st.session_state:
-    st.session_state.scroll_to_result = False
-if "history" not in st.session_state:
-    st.session_state.history = []
+for name, default in {
+    # Deux compteurs séparés : on peut vider la photo sans effacer le prix (ni les
+    # précisions sur l'offre) déjà saisis.
+    "photo_version": 0, "price_version": 0, "photo_cache": {},
+    "pending": None,        # analyse en cours (voir launch_analysis)
+    "last_analysis": None,  # résultat affiché
+    "history": [],          # résultats réussis, du plus récent au plus ancien
+    "relaunch": False, "scroll_to_result": False,
+}.items():
+    st.session_state.setdefault(name, default)
 
 def reset_analysis(keep_price=False):
     """Efface le résultat et force le reset des widgets (photo, et prix + précisions
     sur l'offre sauf si keep_price)."""
     st.session_state.last_analysis = None
-    st.session_state.processing = False
+    st.session_state.pending = None
     st.session_state.photo_version += 1
     if not keep_price:
         st.session_state.price_version += 1
     st.rerun()
 
-def relaunch_analysis():
-    """Relance l'analyse avec les mêmes photos, le même prix et les mêmes précisions
-    (ex : après une coupure réseau)."""
-    st.session_state.processing = True
-    st.rerun()
+def finish_analysis():
+    """Si l'analyse en cours est terminée, son résultat devient le résultat affiché."""
+    pending = st.session_state.pending
+    if not (pending and pending["future"].done()):
+        return
+    # Le prix a pu être saisi pendant l'attente : le verdict tient compte du plus récent.
+    price = st.session_state.get(f"price_{st.session_state.price_version}") or 0
+    result = {**pending["future"].result(), "previews": pending["previews"], "price": price,
+              "time": datetime.now(NIAMEY_TIME).strftime("%H:%M")}
+    st.session_state.pending = None
+    st.session_state.last_analysis = result
+    st.session_state.scroll_to_result = True
+    if result["status"] == "success":
+        st.session_state.history = [result, *st.session_state.history[:4]]
+
+finish_analysis()
 
 # --- SECRETS ET CLÉ API ---
 def read_secret(name, default=None):
@@ -214,22 +222,22 @@ with st.expander("📐 Conseils pour une photo réussie"):
 if st.session_state.history:
     with st.expander(f"🕘 Historique de cette session ({len(st.session_state.history)})"):
         for i, entry in enumerate(st.session_state.history):
-            badge = VERDICTS.get(entry.get("verdict_key"), VERDICTS["correct"])["badge"]
+            verdict = VERDICTS[price_verdict(entry["price"], entry["data"])]
             price_txt = fmt_fcfa(entry["price"]) if entry["price"] else "Sans prix"
             col_h1, col_h2 = st.columns([4, 1])
             with col_h1:
                 st.markdown(
-                    f"{badge} **{html.escape(entry['titre'])}** — {entry['verdict']} · "
-                    f"{price_txt} · Score {entry['score']}% · {entry['timestamp']}"
+                    f"{verdict['badge']} **{html.escape(entry['data']['titre'])}** — {verdict['label']} · "
+                    f"{price_txt} · Score {entry['data']['scores']['global']}% · {entry['time']}"
                 )
             with col_h2:
                 if st.button("Revoir", key=f"hist_{i}", width="stretch"):
-                    st.session_state.last_analysis = entry["snapshot"]
+                    st.session_state.last_analysis = entry
                     st.session_state.scroll_to_result = True
                     st.rerun()
         st.caption("Historique valable uniquement pour cette session de navigateur (non partagé, non sauvegardé).")
         history_text = "\n\n".join(
-            build_summary(e["snapshot"]["data"], e["price"]) + f"\n({e['timestamp']})"
+            build_summary(e["data"], e["price"]) + f"\n({e['time']})"
             for e in st.session_state.history
         )
         st.download_button(
@@ -475,16 +483,11 @@ offer_details = " ".join(st.text_input(
     key=f"offer_{st.session_state.price_version}"
 ).split())
 
-# --- ÉTAT PRÊT ---
+# --- MESSAGE D'AIDE ---
 # Seule la photo est indispensable : sans prix, l'IA estime la valeur du meuble
 # (utile avant de demander le prix au vendeur, ou pour vendre son propre meuble).
-has_image = len(photos) > 0
-has_price = price_input > 0
-is_ready = has_image
-
-# Message d'aide contextuel
 st.markdown("<br>", unsafe_allow_html=True)
-if not has_image:
+if not photos:
     st.markdown(
         '<div class="empty-state">'
         '<span class="bounce">📸</span>'
@@ -493,7 +496,7 @@ if not has_image:
         '</div>',
         unsafe_allow_html=True
     )
-elif not has_price:
+elif not price_input:
     st.markdown(
         '<div class="hint-banner">💡 Sans prix, vous obtiendrez l\'estimation de sa valeur. '
         'Ajoutez le prix du vendeur pour savoir si c\'est une bonne affaire.</div>',
@@ -797,128 +800,62 @@ def render_result(result):
         col_r1, col_r2 = st.columns(2)
         with col_r1:
             if st.button("🔁 Réessayer", width="stretch", type="primary", key="retry_same"):
-                relaunch_analysis()
+                st.session_state.relaunch = True
+                st.rerun()
         with col_r2:
             if st.button("🔄 Nouvelle analyse", width="stretch", type="secondary", key="reset_other"):
                 reset_analysis()
 
 
-# --- BOUTON D'ANALYSE (toujours visible, désactivé seulement pendant l'analyse) ---
-# Il n'est plus grisé tant que le formulaire est incomplet : sur mobile, le prix
-# tapé n'est validé qu'à la sortie du champ, donc le 1er tap sur un bouton grisé
-# ne faisait que valider le prix et il fallait toucher le bouton une 2e fois.
-launch_clicked = st.button(
-    "🔍 Lancer l'analyse",
-    type="primary",
-    disabled=st.session_state.processing,
-    width="stretch"
-)
+# --- LANCEMENT DE L'ANALYSE ---
+def launch_analysis():
+    """Lance l'analyse en arrière-plan avec les photos, le prix et les précisions saisis.
+    Un seul appel à l'IA, même si le réseau coupe ou si le client touche à la page : les
+    exécutions suivantes retrouvent l'analyse dans la session."""
+    st.session_state.last_analysis = None
+    st.session_state.pending = {
+        "future": in_background(run_analysis, [to_jpeg(img) for img in photos], price_input,
+                                offer_details, api_key, journal()),
+        "previews": [image_to_data_uri(img) for img in photos],
+        "started": time.monotonic(),
+    }
 
-# Un clic passe d'abord en état "processing" + rerun immédiat : le bouton se
-# grise et le spinner apparaît tout de suite, avant même l'appel (bloquant) à
-# l'IA. Ça évite aussi les doubles clics qui déclencheraient deux appels payants.
-if launch_clicked and not st.session_state.processing:
-    if is_ready:
-        st.session_state.processing = True
-        st.rerun()
-    # Aussi affiché si les photos choisies sont encore en préparation ou en cours d'envoi.
-    st.toast("Ajoutez d'abord une photo (onglet 📸 ou 📂), ou patientez si vos photos "
-             "sont en cours d'envoi.", icon="📷")
-
-if st.session_state.processing:
-    if not api_key or not photos:
-        # Message conservé dans le résultat (un simple st.error disparaîtrait au rerun).
-        st.session_state.last_analysis = {
-            "status": "error", "error_kind": "no_key" if not api_key else "no_photo", "error_msg": "",
-            "previews": [image_to_data_uri(img) for img in photos], "price": price_input,
-        }
-        st.session_state.processing = False
+pending = st.session_state.pending
+# Jamais grisé quand le formulaire est incomplet : sur mobile, le prix tapé n'est validé
+# qu'à la sortie du champ, donc le 1er tap sur un bouton grisé ne ferait que valider le
+# prix et il faudrait toucher le bouton une 2e fois.
+clicked = st.button("🔍 Lancer l'analyse", type="primary", disabled=bool(pending), width="stretch")
+if (clicked or st.session_state.pop("relaunch", False)) and not pending:
+    if not photos:
+        # Aussi affiché si les photos choisies sont encore en préparation ou en cours d'envoi.
+        st.toast("Ajoutez d'abord une photo (onglet 📸 ou 📂), ou patientez si vos photos "
+                 "sont en cours d'envoi.", icon="📷")
+    elif not api_key:
+        st.session_state.last_analysis = {"status": "error", "error_kind": "no_key", "error_msg": ""}
         st.session_state.scroll_to_result = True
     else:
-        images = photos
-        previews = [image_to_data_uri(img) for img in images]
-        render_preview(previews)
+        launch_analysis()
+        st.rerun()  # grise le bouton tout de suite
 
-        # Squelette animé pendant le calcul (retiré dès que le résultat est prêt)
-        skeleton_placeholder = st.empty()
-        skeleton_placeholder.markdown("""
-        <div class="tech-card skeleton-card">
-            <div class="skeleton-shimmer skeleton-line" style="width:55%"></div>
-            <div class="skeleton-shimmer skeleton-line" style="width:90%"></div>
-            <div class="skeleton-shimmer skeleton-line" style="width:80%"></div>
-            <div class="skeleton-shimmer skeleton-line" style="width:40%"></div>
-        </div>
-        """, unsafe_allow_html=True)
-
-        # Étapes affichées pendant le vrai temps d'attente de l'IA (pas de délai artificiel)
-        status_label = (f"🔎 Analyse de vos {len(images)} photos..." if len(images) > 1
-                        else "🔎 Analyse de votre meuble...")
-        with st.status(status_label, expanded=True) as status_box:
-            st.write("🔎 Reconnaissance de l'objet...")
-            st.write("🧬 Analyse des matériaux et de la structure...")
-            st.write("⚖️ Comparaison aux prix du marché nigérien...")
-            raw_text = error = None
-            try:
-                raw_text = analyze_photos([to_jpeg(img) for img in images], price_input, offer_details, api_key)
-            except AnalysisError as e:
-                error = e
-            if raw_text:
-                status_box.update(label="✅ Rapport d'expertise généré", state="complete", expanded=False)
-            else:
-                status_box.update(label="❌ Échec de l'analyse", state="error", expanded=False)
-        skeleton_placeholder.empty()
-
-        raw_data = extract_json(raw_text) if raw_text else None
-        if not raw_text:
-            st.session_state.last_analysis = {
-                "status": "error", "error_kind": error.kind, "error_msg": str(error),
-                "previews": previews, "price": price_input
-            }
-        elif raw_data is None:
-            st.session_state.last_analysis = {
-                "status": "json_error", "previews": previews, "price": price_input
-            }
-        elif not is_furniture_answer(raw_data):
-            st.session_state.last_analysis = {
-                "status": "not_furniture", "previews": previews, "price": price_input,
-                "reason": refusal_reason(raw_data),
-            }
-        else:
-            data = normalize_analysis(raw_data)
-            global_score = data["scores"]["global"]
-            verdict_key = price_verdict(price_input, data)
-            # Identifiant de ligne : permet d'y rattacher ensuite l'avis 👍/👎 du client.
-            analysis_id = "GK-" + uuid.uuid4().hex[:10]
-            if sheet := journal():
-                sheet.add({
-                    "Date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    "Type_Meuble": data["titre"],
-                    "Prix_FCFA": price_input or None,
-                    "Score_Global": global_score,
-                    "Verdict_IA": VERDICTS[verdict_key]["sheet"],
-                    "Estimation_Min_FCFA": data["prix_estime_min"],
-                    "Estimation_Max_FCFA": data["prix_estime_max"],
-                    "ID_Analyse": analysis_id,
-                })
-            st.session_state.last_analysis = {
-                "status": "success", "id": analysis_id, "data": data,
-                "previews": previews, "price": price_input
-            }
-            st.session_state.history.insert(0, {
-                "titre": data["titre"],
-                "verdict": VERDICTS[verdict_key]["label"],
-                "verdict_key": verdict_key,
-                "score": global_score,
-                "price": price_input,
-                "timestamp": datetime.now().strftime("%H:%M"),
-                "snapshot": st.session_state.last_analysis,
-            })
-            st.session_state.history = st.session_state.history[:5]
-
-        st.session_state.processing = False
-        st.session_state.scroll_to_result = True
-
-    st.rerun()
+if pending:
+    # Juste sous le bouton : visible sans faire défiler la page sur un téléphone.
+    # (Pas de « with » : la boîte s'afficherait comme terminée dès la fin du bloc.)
+    n = len(pending["previews"])
+    waiting_label = f"Analyse de vos {n} photos..." if n > 1 else "Analyse de votre meuble..."
+    waiting = st.status(waiting_label, expanded=True)
+    waiting.write("🔎 Reconnaissance de l'objet...")
+    waiting.write("🧬 Analyse des matériaux et de la structure...")
+    waiting.write("⚖️ Comparaison aux prix du marché nigérien...")
+    waiting.write("📶 L'analyse continue même si le réseau coupe : gardez cette page ouverte.")
+    render_preview(pending["previews"])
+    st.markdown("""
+    <div class="tech-card skeleton-card">
+        <div class="skeleton-shimmer skeleton-line" style="width:55%"></div>
+        <div class="skeleton-shimmer skeleton-line" style="width:90%"></div>
+        <div class="skeleton-shimmer skeleton-line" style="width:80%"></div>
+        <div class="skeleton-shimmer skeleton-line" style="width:40%"></div>
+    </div>
+    """, unsafe_allow_html=True)
 
 if st.session_state.last_analysis:
     st.markdown('<div id="result-top"></div>', unsafe_allow_html=True)
@@ -947,3 +884,13 @@ st.markdown("""
         </div>
     </div>
     """, unsafe_allow_html=True)
+
+# --- ATTENTE DU RÉSULTAT ---
+# En dernier, une fois toute la page affichée. Une coupure réseau ou un geste du client
+# interrompt cette boucle, jamais l'analyse elle-même.
+if pending:
+    while not pending["future"].done():
+        waiting.update(label=f"{waiting_label} {time.monotonic() - pending['started']:.0f} s",
+                       expanded=True)  # sinon la boîte se replie à chaque mise à jour
+        wait([pending["future"]], timeout=1)
+    st.rerun()

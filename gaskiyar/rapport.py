@@ -7,6 +7,10 @@ import html
 import json
 import math
 import re
+from datetime import timedelta, timezone
+
+# Le Niger est à UTC+1 toute l'année, les serveurs de Streamlit Cloud à l'heure UTC.
+NIAMEY_TIME = timezone(timedelta(hours=1))
 
 
 def extract_json(text):

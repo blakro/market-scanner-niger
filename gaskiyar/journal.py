@@ -7,6 +7,9 @@ import logging
 import queue
 import threading
 import time
+from datetime import datetime
+
+from gaskiyar.rapport import NIAMEY_TIME, VERDICTS, price_verdict
 
 WORKSHEET = "Sheet1"
 COLUMNS = ("Date", "Type_Meuble", "Prix_FCFA", "Score_Global", "Verdict_IA", "Estimation_Min_FCFA",
@@ -18,6 +21,24 @@ RETRY_DELAYS_SECONDS = (5, 60)
 
 # Visible dans les journaux de l'application (« Manage app » sur Streamlit Cloud).
 log = logging.getLogger(__name__)
+
+
+def price_cells(price, data):
+    """Cellules qui dépendent du prix demandé (vide si le client ne l'a pas donné)."""
+    return {"Prix_FCFA": price or None, "Verdict_IA": VERDICTS[price_verdict(price, data)]["sheet"]}
+
+
+def analysis_row(analysis_id, data, price):
+    """Ligne du journal pour une analyse réussie."""
+    return {
+        "Date": datetime.now(NIAMEY_TIME).strftime("%Y-%m-%d %H:%M:%S"),
+        "Type_Meuble": data["titre"],
+        "Score_Global": data["scores"]["global"],
+        "Estimation_Min_FCFA": data["prix_estime_min"],
+        "Estimation_Max_FCFA": data["prix_estime_max"],
+        "ID_Analyse": analysis_id,
+        **price_cells(price, data),
+    }
 
 
 def is_configured(secrets):
