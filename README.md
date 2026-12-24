@@ -38,7 +38,7 @@ Au marché de **Katako**, à **Wadata** ou sur **Facebook Marketplace**, ne vous
 
 ## 🚀 Comment l'utiliser ?
 
-1. **Ouvrez l'application** sur votre téléphone : [market-scanner-niger.streamlit.app](https://market-scanner-niger.streamlit.app).
+1. **Ouvrez l'application** sur votre téléphone : [market-scanner-niger.streamlit.app](https://market-scanner-niger.streamlit.app). Si une page « Zzzz » s'affiche en anglais, l'application est en veille (personne ne l'a ouverte depuis un moment) : touchez **Yes, get this app back up!** et patientez environ 30 secondes.
 2. **Ajoutez une photo** : onglet **📸 Prendre Photo**, ou **📂 Galerie** (jusqu'à 5 photos en tout).
 3. **Entrez le prix** demandé par le vendeur, en FCFA. *Facultatif* : sans prix, vous obtenez la valeur estimée du meuble.
 4. *Facultatif* : précisez **ce que propose le vendeur** (ex : salon 7 places), surtout si les photos ne montrent pas tout.
