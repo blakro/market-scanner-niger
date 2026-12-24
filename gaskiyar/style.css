@@ -1,0 +1,1007 @@
+:root {
+    --track-color: #f3f4f6;
+    --circle-inner-bg: white;
+}
+
+/* 1. MARGES DE LA PAGE (Streamlit laisse 96 px vides en haut, sous sa barre d'outils masquée) */
+[data-testid="stMainBlockContainer"] { padding: 1rem 1rem 6rem !important; }
+@media (max-width: 640px) {
+    [data-testid="stMainBlockContainer"] { padding-top: 0 !important; }
+}
+/* Streamlit retire 1rem sous chaque bloc de texte : nos blocs le rétablissent */
+.hero-wrap, .info-chip, .photo-strip { margin-bottom: 1rem; }
+
+/* 2. COULEURS TEXTE GLOBALES */
+h1, h2, h3, h4, h5, h6, p, span, div, label, li, td, th {
+    color: #1f2937 !important;
+}
+
+/* 3. INPUTS LISIBLES (fix Dark Mode) : prix et précisions sur l'offre */
+.stNumberInput input, .stTextInput input {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+    -webkit-text-fill-color: #000000 !important;
+    border: 1px solid #d1d5db !important;
+    caret-color: #ea580c !important;
+    font-weight: 700 !important;
+    font-size: 1.05em !important;
+    border-radius: 10px !important;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+.stNumberInput input:focus, .stTextInput input:focus {
+    border-color: #ea580c !important;
+    box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.15) !important;
+}
+/* Zone des boutons ⊗ − + : claire dans les deux modes, comme le champ. Streamlit la fonce en
+   mode sombre, avec des icônes en blanc translucide. */
+[data-testid="stNumberInputContainer"],
+[data-testid="stNumberInputContainer"] div,
+[data-testid="stNumberInputContainer"] button {
+    background-color: #f3f4f6 !important;
+    color: #1f2937 !important;
+}
+[data-testid="stNumberInputContainer"] { border-color: #d1d5db !important; }
+[data-testid="stNumberInputContainer"]:focus-within { border-color: #ea580c !important; }
+[data-testid="stNumberInputContainer"] button:disabled { color: #9ca3af !important; }
+[data-testid="stNumberInputContainer"] svg {
+    fill: currentColor !important;
+    color: currentColor !important;
+}
+/* Exemple affiché dans le champ vide : gris et non gras, pour ne pas être
+   confondu avec une saisie (la règle ci-dessus force le noir). */
+.stNumberInput input::placeholder, .stTextInput input::placeholder {
+    color: #6b7280 !important;
+    -webkit-text-fill-color: #6b7280 !important;
+    font-weight: 500 !important;
+    opacity: 1;
+}
+/* Indication de Streamlit en anglais (« Press Enter to apply ») : inutile, la saisie
+   est prise en compte dès qu'on quitte le champ ou qu'on lance l'analyse, et elle
+   chevauchait le texte tapé dans le champ des précisions. */
+[data-testid="InputInstructions"] {
+    display: none !important;
+}
+
+/* 4. ONGLETS */
+.stTabs [role="tablist"] {
+    background-color: white;
+    border-radius: 12px;
+    padding: 5px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+    border: 1px solid #e5e7eb;
+    gap: 4px;
+}
+.stTabs [role="tab"] {
+    flex: 1;
+    justify-content: center;
+    height: 3rem;
+    border-radius: 8px;
+    background-color: transparent !important;
+    transition: background-color 0.2s;
+}
+.stTabs [role="tab"] p {
+    color: #4b5563 !important;
+    font-weight: 600;
+}
+.stTabs [role="tab"]:hover { background-color: #fafafa !important; }
+.stTabs [role="tab"][aria-selected="true"] { background-color: #fff7ed !important; }
+.stTabs [role="tab"][aria-selected="true"] p { color: #c2410c !important; }
+/* Traits de Streamlit sous les onglets : inutiles, l'onglet choisi est déjà coloré */
+.stTabs [role="tablist"]::after,
+.stTabs .react-aria-SelectionIndicator,
+.stTabs [data-baseweb="tab-highlight"],
+.stTabs [data-baseweb="tab-border"] { display: none !important; }
+
+/* 5. UPLOAD ZONE */
+div[data-testid="stFileUploader"] {
+    background-color: #f9fafb;
+    border: 1.5px dashed #d1d5db;
+    border-radius: 12px;
+    padding: 14px;
+    transition: border-color 0.2s, background-color 0.2s;
+}
+/* Cadre gris de Streamlit, à l'intérieur du nôtre */
+[data-testid="stFileUploaderDropzone"] {
+    background: transparent !important;
+    border: none !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+}
+div[data-testid="stFileUploader"]:hover {
+    border-color: #ea580c;
+    background-color: #fffbf7;
+}
+div[data-testid="stFileUploader"] section > div {
+    color: #4b5563 !important;
+}
+div[data-testid="stFileUploader"] button {
+    background-color: white !important;
+    color: #1f2937 !important;
+    border: 1px solid #d1d5db !important;
+    border-radius: 8px !important;
+}
+
+/* Sur téléphone, le bouton prend toute la largeur : pas de glisser-déposer, et la taille
+   maximale ne compte pas (photos allégées avant l'envoi, voir page.js). */
+@media (max-width: 640px) {
+    [data-testid="stFileUploaderDropzoneInstructions"] { display: none; }
+    [data-testid="stFileUploaderDropzone"] > span,
+    [data-testid="stFileUploaderDropzone"] > span > button { width: 100%; }
+}
+
+/* Exceptions texte blanc */
+.stButton > button, .hero-chip, .verdict-hero * {
+    color: white !important;
+}
+div[data-testid="stCaptionContainer"] p {
+    color: #6b7280 !important;
+}
+
+/* ARRIÈRE-PLAN */
+.stApp {
+    background-color: #fafafa;
+    background-image: radial-gradient(#e5e7eb 1px, transparent 1px);
+    background-size: 20px 20px;
+}
+
+#MainMenu, header { visibility: hidden; }
+
+/* HERO HEADER */
+.hero-wrap { text-align: center; }
+/* Icône « lien vers ce titre », invisible mais qui décalait le titre */
+.hero-title [data-testid="stHeaderActionElements"] { display: none; }
+.hero-chip {
+    display: inline-block;
+    background: linear-gradient(90deg, #ea580c, #f59e0b);
+    padding: 4px 14px;
+    border-radius: 100px;
+    font-size: 0.7em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    margin-bottom: 6px;
+    box-shadow: 0 2px 8px rgba(234, 88, 12, 0.25);
+}
+.hero-title {
+    font-weight: 900 !important;
+    font-size: 2rem !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: linear-gradient(135deg, #1f2937, #ea580c);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    text-transform: uppercase;
+    letter-spacing: -0.5px;
+}
+.hero-subtitle {
+    color: #6b7280 !important;
+    font-weight: 500;
+    margin: 4px 0 0 !important;
+    font-size: 0.95em;
+}
+
+/* CARTE RÉSULTAT (avec fade-in) */
+.tech-card {
+    background: white;
+    padding: 20px;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+    margin-bottom: 16px;
+    border: 1px solid #f3f4f6;
+    animation: fadeUp 0.4s ease-out both;
+}
+@keyframes fadeUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+/* HEADER DE CARTE */
+.tech-header {
+    color: #c2410c !important;
+    font-weight: 700;
+    font-size: 0.95em;
+    margin-bottom: 15px;
+    display: flex;
+    align-items: center;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    border-bottom: 2px solid #fff7ed;
+    padding-bottom: 6px;
+}
+
+/* VERDICT HERO BANNER */
+.verdict-hero {
+    border-radius: 16px;
+    padding: 18px 20px;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.08);
+    animation: fadeUp 0.4s ease-out both;
+}
+.verdict-hero .big-icon {
+    font-size: 2.4em;
+    line-height: 1;
+}
+.verdict-hero .v-title {
+    color: white !important;
+    font-weight: 800;
+    font-size: 1.2em;
+    margin: 0;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+.verdict-hero .v-sub {
+    color: rgba(255,255,255,0.96) !important;
+    font-size: 0.88em;
+    margin: 2px 0 0;
+    font-weight: 600;
+}
+/* Teintes foncées : texte blanc lisible (contraste AA), même en plein soleil au marché */
+.vh-green  { background: linear-gradient(135deg, #047857, #065f46); }
+.vh-orange { background: linear-gradient(135deg, #c2410c, #9a3412); }
+.vh-red    { background: linear-gradient(135deg, #b91c1c, #7f1d1d); }
+.vh-blue   { background: linear-gradient(135deg, #1d4ed8, #1e3a8a); }
+
+/* IDENTITÉ DU MEUBLE */
+.item-title {
+    margin: 0 0 4px 0 !important;
+    font-size: 1.35em !important;
+    font-weight: 800 !important;
+    padding: 0 !important;
+}
+.item-style {
+    color: #6b7280 !important;
+    font-size: 0.9em;
+    font-weight: 500;
+}
+
+/* CERCLE DE SCORE (palette dynamique) */
+.score-circle-container {
+    display: flex;
+    justify-content: center;
+    margin: 16px 0 10px;
+}
+.score-circle {
+    width: 130px;
+    height: 130px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    transition: transform 0.3s;
+}
+.score-circle::before {
+    content: "";
+    width: 108px;
+    height: 108px;
+    background: var(--circle-inner-bg, white);
+    border-radius: 50%;
+    position: absolute;
+    box-shadow: inset 0 2px 6px rgba(0,0,0,0.04);
+}
+.score-value {
+    position: relative;
+    font-size: 1.95em;
+    font-weight: 800;
+}
+.score-label {
+    position: relative;
+    display: block;
+    text-align: center;
+    font-size: 0.65em;
+    color: #6b7280 !important;
+    font-weight: 700;
+    margin-top: -4px;
+    letter-spacing: 1px;
+}
+
+/* JAUGES */
+.gauge-container {
+    margin-bottom: 12px;
+}
+.gauge-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.85em;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+.gauge-bg {
+    height: 10px;
+    background: #f3f4f6;
+    border-radius: 5px;
+    overflow: hidden;
+}
+.gauge-fill {
+    height: 100%;
+    border-radius: 5px;
+    transition: width 0.6s ease-out;
+}
+
+/* COMPARATEUR PRIX */
+.price-compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 10px;
+}
+.price-box {
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    padding: 12px;
+    text-align: center;
+}
+.price-box.highlight {
+    background: #fff7ed;
+    border-color: #fdba74;
+}
+.price-box .pb-label {
+    font-size: 0.7em;
+    font-weight: 700;
+    color: #6b7280 !important;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+.price-box .pb-value {
+    font-size: 1.15em;
+    font-weight: 800;
+    color: #1f2937 !important;
+    margin-top: 4px;
+}
+.price-box.highlight .pb-value { color: #c2410c !important; }
+.price-compare.single { grid-template-columns: 1fr; }
+.price-delta {
+    text-align: center;
+    margin-top: 10px;
+    font-weight: 700;
+    font-size: 0.9em;
+    padding: 6px;
+    border-radius: 8px;
+}
+.delta-good { background: #ecfdf5; color: #047857 !important; }
+.delta-bad  { background: #fef2f2; color: #b91c1c !important; }
+.delta-neutral { background: #fffbeb; color: #92400e !important; }
+
+/* CARTES SCENARIOS */
+.scenario-card {
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 12px;
+    padding: 12px 8px;
+    text-align: center;
+    height: 100%;
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+.scenario-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(0,0,0,0.06);
+}
+.scenario-title {
+    font-weight: 800;
+    color: #374151 !important;
+    margin-bottom: 5px;
+    text-transform: uppercase;
+    font-size: 0.75em;
+}
+.scenario-cost {
+    font-size: 0.72em;
+    color: #6b7280 !important;
+    margin-bottom: 5px;
+}
+.scenario-result {
+    font-weight: 700;
+    color: #c2410c !important;
+    font-size: 0.9em;
+}
+/* 3 colonnes même sur mobile : contenu court, évite ~900px de défilement */
+.scenario-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+.scenario-icon {
+    font-size: 1.7em;
+    margin-bottom: 5px;
+}
+
+/* PLAN DE NÉGOCIATION */
+.nego-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+.nego-box {
+    border-radius: 12px;
+    padding: 12px 8px;
+    text-align: center;
+    border: 1px solid;
+}
+.nego-box.offer { background: #ecfdf5; border-color: #6ee7b7; }
+.nego-box.ceiling { background: #fef2f2; border-color: #fca5a5; }
+.nego-label {
+    font-size: 0.68em;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: #4b5563 !important;
+}
+.nego-value {
+    font-size: 1.15em;
+    font-weight: 800;
+    margin-top: 4px;
+}
+.nego-box.offer .nego-value { color: #047857 !important; }
+.nego-box.ceiling .nego-value { color: #b91c1c !important; }
+.nego-hint {
+    font-size: 0.85em;
+    color: #4b5563 !important;
+    margin-top: 10px;
+    line-height: 1.45;
+}
+
+/* LISTES (arguments, vérifications) */
+.tip-title {
+    font-weight: 700;
+    font-size: 0.9em;
+    margin: 14px 0 4px;
+}
+ul.tip-list {
+    list-style: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+ul.tip-list li {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin: 0 !important;
+    padding: 7px 0 !important;
+    font-size: 0.9em;
+    line-height: 1.45;
+    border-bottom: 1px dashed #e5e7eb;
+}
+ul.tip-list li:last-child { border-bottom: none; }
+.tip-icon { flex: 0 0 auto; }
+
+/* TABLEAUX */
+.styled-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9em;
+}
+/* Streamlit encadre chaque case : un simple trait entre les lignes suffit */
+.styled-table, .styled-table tr, .styled-table td { border: none !important; }
+.styled-table tr + tr { border-top: 1px solid #f3f4f6 !important; }
+.styled-table td {
+    padding: 10px 0;
+    color: #1f2937 !important;
+}
+.styled-table small.compo-state { color: #c2410c !important; }
+
+/* BOUTONS */
+.stButton > button {
+    width: 100%;
+    border-radius: 12px;
+    height: 3.6em;
+    background: linear-gradient(135deg, #dc4f0c, #b93e0c);
+    color: white !important;
+    font-weight: 700;
+    border: none;
+    font-size: 1.05em;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    box-shadow: 0 6px 16px rgba(234, 88, 12, 0.28);
+    transition: transform 0.15s, box-shadow 0.15s, opacity 0.2s;
+}
+.stButton > button:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(234, 88, 12, 0.35);
+}
+.stButton > button:active:not(:disabled) {
+    transform: translateY(0);
+}
+/* Action principale (type="primary") : dégradé orange et texte blanc. Sans
+   cela, la règle globale de couleur du texte assombrissait son libellé. */
+.stButton > button[kind="primary"] * {
+    color: white !important;
+}
+/* Le paragraphe interne de Streamlit annulait le gras prévu ci-dessus */
+.stButton > button p {
+    font-weight: 700 !important;
+}
+.stButton > button:disabled {
+    background: #e5e7eb !important;
+    color: #9ca3af !important;
+    box-shadow: none !important;
+    border: none !important;
+    cursor: not-allowed;
+}
+.stButton > button:disabled * {
+    color: #6b7280 !important;
+}
+
+/* BOUTON SECONDAIRE (Reset) */
+button[kind="secondary"] {
+    background: white !important;
+    color: #ea580c !important;
+    border: 1.5px solid #ea580c !important;
+    box-shadow: none !important;
+}
+button[kind="secondary"]:hover:not(:disabled) {
+    background: #fff7ed !important;
+}
+
+/* BOUTON POPOVER (ex: Partager) */
+button[data-testid="stPopoverButton"] {
+    min-height: 3.6em;
+    border-radius: 12px !important;
+}
+button[data-testid="stPopoverButton"] p {
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+button[data-testid="stPopoverButton"],
+button[data-testid="stPopoverButton"]:hover,
+button[data-testid="stPopoverButton"]:focus,
+button[data-testid="stPopoverButton"]:active,
+button[kind="secondary"][data-testid="stPopoverButton"] {
+    background-color: white !important;
+    color: #ea580c !important;
+    border: 1.5px solid #ea580c !important;
+}
+
+/* BOUTON WHATSAPP */
+a[href^="https://wa.me/"] {
+    background: linear-gradient(135deg, #128c7e, #075e54) !important;
+    border: none !important;
+    border-radius: 12px !important;
+    min-height: 3.4em;
+    box-shadow: 0 6px 16px rgba(7, 94, 84, 0.28);
+}
+a[href^="https://wa.me/"] * {
+    color: white !important;
+    font-weight: 700 !important;
+    font-size: 1.02em;
+}
+
+/* CARTES AVEC UN CHAMP OU DES BOUTONS (conteneurs Streamlit nommés "price_card" et
+   "feedback_card") : même aspect que .tech-card */
+.st-key-price_card, .st-key-feedback_card {
+    background: white;
+    padding: 20px;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+    border: 1px solid #f3f4f6;
+    margin-bottom: 8px;
+}
+.st-key-price_card .stNumberInput { margin-top: 14px; }
+.feedback-thanks {
+    color: #4b5563 !important;
+    font-weight: 600;
+}
+/* 👍 / 👎 côte à côte, même sur mobile (Streamlit empile les colonnes) */
+.st-key-feedback_card [data-testid="stHorizontalBlock"] {
+    flex-wrap: nowrap !important;
+    gap: 10px !important;
+}
+.st-key-feedback_card [data-testid="stColumn"] {
+    min-width: 0 !important;
+    width: auto !important;
+    flex: 1 1 0 !important;
+}
+.st-key-feedback_card .stButton > button {
+    height: 3.2em;
+    font-size: 0.9em;
+    letter-spacing: 0.5px;
+}
+
+/* CARTES D'ERREUR */
+.error-card {
+    background: #fef2f2;
+    border-color: #fecaca;
+}
+.error-title {
+    color: #b91c1c !important;
+    font-weight: 700;
+    font-size: 1.05em;
+}
+.error-text {
+    color: #7f1d1d !important;
+    font-size: 0.9em;
+    margin-top: 6px;
+    line-height: 1.45;
+}
+
+/* MENTION "ESTIMATION INDICATIVE" */
+.disclaimer {
+    font-size: 0.78em;
+    color: #6b7280 !important;
+    text-align: center;
+    margin: -4px 8px 16px;
+    line-height: 1.5;
+}
+
+/* CAMÉRA */
+/* Téléphone tenu droit : l'aperçu prévu par Streamlit (16/9) réduit l'image à une bande étroite.
+   Même hauteur pour l'image et son cadre, avant comme après la photo : rien ne bouge. */
+@media (max-width: 640px) and (orientation: portrait) {
+    [data-testid="stCameraInput"] > div:not([data-testid]),
+    [data-testid="stCameraInputWebcamComponent"] > div:not([data-testid]),
+    [data-testid="stCameraInputWebcamStyledBox"],
+    [data-testid="stCameraInput"] video,
+    [data-testid="stCameraInput"] img { height: 45vh !important; }
+}
+/* Bouton « changer de caméra », posé sur l'image */
+[data-testid="stCameraInputSwitchButton"] {
+    opacity: 1;
+    mix-blend-mode: normal;
+}
+[data-testid="stCameraInputSwitchButton"] button,
+button[data-testid="stCameraInputSwitchButton"] {
+    width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+    justify-content: center;
+    background: rgba(17, 24, 39, 0.55) !important;
+    border: none !important;
+    border-radius: 50% !important;
+    color: white !important;
+}
+button[data-testid="stCameraInputButton"] * { color: white !important; }
+button[data-testid="stCameraInputButton"] {
+    background: linear-gradient(135deg, #dc4f0c, #b93e0c) !important;
+    color: white !important;
+    border-radius: 50px !important;
+    font-weight: 700 !important;
+    border: 2px solid white !important;
+    box-shadow: 0 4px 12px rgba(234, 88, 12, 0.25) !important;
+}
+
+/* PREVIEW IMAGE */
+.preview-wrap {
+    display: flex;
+    flex-wrap: wrap;  /* 4 ou 5 photos : 3 miniatures par rangée, sans déborder */
+    justify-content: center;
+    gap: 8px;
+    margin: 10px 0 14px;
+}
+.preview-wrap img {
+    border-radius: 14px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.12);
+    border: 3px solid white;
+}
+.preview-single img {
+    max-width: 220px;
+    max-height: 200px;  /* photo en hauteur : le verdict doit rester à l'écran */
+}
+.preview-multi .photo {
+    width: calc((100% - 16px) / 3);
+    max-width: 160px;
+}
+.preview-multi img {
+    width: 100%;
+    aspect-ratio: 3 / 4;
+    object-fit: cover;
+}
+/* Numéro de chaque photo, s'il y en a plusieurs */
+.preview-wrap, .photo-strip { counter-reset: photo; }
+.photo {
+    position: relative;
+    line-height: 0;
+    counter-increment: photo;
+}
+.photo:not(:only-of-type)::after {
+    content: counter(photo);
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    min-width: 18px;
+    border-radius: 9px;
+    background: rgba(17, 24, 39, 0.75);
+    color: white;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+}
+
+/* PHOTOS CHOISIES (sous les onglets) */
+.photo-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.photo-count { margin-right: 4px; }
+.photo-strip img {
+    width: 52px;
+    height: 52px;
+    object-fit: cover;
+    border-radius: 10px;
+}
+.photo-strip .photo::after {
+    top: 3px;
+    left: 3px;
+}
+
+/* EMPTY STATE ANIMÉ */
+.empty-state {
+    text-align: center;
+    padding: 12px 20px;
+    color: #9ca3af;
+}
+.empty-state .bounce {
+    font-size: 2.2em;
+    display: inline-block;
+    animation: bounce 2.2s ease-in-out infinite;
+}
+@keyframes bounce {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-8px); }
+}
+.empty-state .es-title {
+    font-weight: 700;
+    margin-top: 6px;
+    color: #6b7280 !important;
+}
+.empty-state .es-hint {
+    font-size: 0.85em;
+    color: #9ca3af !important;
+    margin-top: 4px;
+}
+
+/* INFO COMPACT CHIP */
+.info-chip {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e3a8a !important;
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 0.82em;
+    font-weight: 500;
+}
+.info-chip b { color: #1e3a8a !important; }
+
+/* AVIS MENUISIER / TAPISSIER */
+.avis-box {
+    margin-top: 14px;
+    padding: 14px;
+    background: #f9fafb;
+    border-radius: 10px;
+    font-size: 0.9em;
+    border-left: 3px solid #ea580c;
+}
+
+/* BANNIÈRE D'AVERTISSEMENT (prix/photo manquant) */
+.warning-banner {
+    text-align: center;
+    color: #92400e !important;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    padding: 10px;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 0.9em;
+    margin-bottom: 1rem;
+}
+
+/* BANNIÈRE D'AIDE (information, non bloquante) */
+.hint-banner {
+    text-align: center;
+    color: #1e3a8a !important;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    padding: 10px;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 0.88em;
+    line-height: 1.45;
+    margin-bottom: 1rem;
+}
+/* MESSAGE PENDANT LA RÉDUCTION DES PHOTOS (avant l'envoi) */
+.gk-shrink-note {
+    color: #4b5563 !important;
+    font-size: 0.85em;
+    font-weight: 600;
+    padding: 6px 2px 0;
+}
+/* RAPPEL DU PRIX SAISI, avec les espaces entre les milliers */
+.price-echo {
+    text-align: right;
+    font-size: 0.85em;
+    margin-top: -8px;
+}
+.price-echo b { color: #c2410c !important; }
+/* MENTION "FACULTATIF" À CÔTÉ DU PRIX */
+.optional-tag {
+    font-size: 0.72em;
+    font-weight: 600;
+    color: #4b5563 !important;
+    background: #f3f4f6;
+    border-radius: 100px;
+    padding: 2px 8px;
+    margin-left: 4px;
+    vertical-align: middle;
+}
+
+/* CONSEIL FINAL */
+.advice-card {
+    background: linear-gradient(135deg, #ecfdf5, #d1fae5);
+    border: 1px solid #10b981;
+    border-radius: 14px;
+    padding: 18px;
+    margin-bottom: 16px;
+    animation: fadeUp 0.4s ease-out both;
+}
+.advice-card .advice-title {
+    color: #047857 !important;
+    font-weight: 800;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    font-size: 0.85em;
+    letter-spacing: 1px;
+}
+.advice-card p {
+    color: #065f46 !important;
+    margin: 0;
+    font-weight: 600;
+    line-height: 1.5;
+}
+.advice-note {
+    color: #047857 !important;
+    font-size: 0.82em;
+    margin-top: 8px;
+}
+
+/* MOBILE */
+@media only screen and (max-width: 600px) {
+    .hero-title { font-size: 1.55rem !important; }
+    .score-circle { width: 110px; height: 110px; }
+    .score-circle::before { width: 90px; height: 90px; }
+    .score-value { font-size: 1.6em; }
+    .price-compare { grid-template-columns: 1fr; }
+}
+
+/* SKELETON LOADER (pendant l'analyse) */
+.skeleton-shimmer {
+    background: linear-gradient(90deg, #eef0f2 25%, #f7f8fa 50%, #eef0f2 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s infinite;
+    border-radius: 8px;
+}
+@keyframes shimmer {
+    0%   { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+.skeleton-line { height: 14px; margin-bottom: 12px; }
+.skeleton-line:last-child { margin-bottom: 0; }
+
+/* MODE SOMBRE (auto, basé sur les préférences système) */
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --track-color: #334155;
+        --circle-inner-bg: #1e293b;
+    }
+
+    .stApp {
+        background-color: #0f172a;
+        background-image: radial-gradient(#1e293b 1px, transparent 1px);
+    }
+    h1, h2, h3, h4, h5, h6, p, span, div, label, li, td, th {
+        color: #e5e7eb !important;
+    }
+    .stCaption, div[data-testid="stCaptionContainer"] p {
+        color: #94a3b8 !important;
+    }
+    .tech-card, .scenario-card, .price-box {
+        background: #1e293b;
+        border-color: #334155;
+    }
+    .tech-card { box-shadow: 0 4px 20px rgba(0,0,0,0.3); }
+    .price-box.highlight { background: #3a2a1a; border-color: #ea580c; }
+    .price-box .pb-value { color: #e5e7eb !important; }
+    .price-box .pb-label { color: #94a3b8 !important; }
+    .styled-table tr + tr { border-top-color: #334155 !important; }
+    .styled-table td { color: #e5e7eb !important; }
+    .scenario-title { color: #cbd5e1 !important; }
+    .scenario-cost { color: #94a3b8 !important; }
+    .gauge-bg { background: #334155; }
+    .avis-box { background: #16202f; }
+    .warning-banner { background: #3a2412; border-color: #78350f; color: #fcd34d !important; }
+    .hint-banner { background: #1e2f4d; border-color: #2c4a75; color: #cfe2ff !important; }
+    .optional-tag { background: #334155; color: #cbd5e1 !important; }
+    .gk-shrink-note { color: #94a3b8 !important; }
+    .skeleton-shimmer {
+        background: linear-gradient(90deg, #1e293b 25%, #273449 50%, #1e293b 75%);
+        background-size: 200% 100%;
+    }
+    /* Le dégradé du mode jour part d'un gris presque noir */
+    .hero-title { background-image: linear-gradient(135deg, #f9fafb, #fb923c); }
+    .hero-subtitle, .score-label { color: #94a3b8 !important; }
+    .price-echo b { color: #fb923c !important; }
+    .stTabs [role="tablist"] {
+        background-color: #1e293b;
+        border-color: #334155;
+    }
+    .stTabs [role="tab"] p { color: #cbd5e1 !important; }
+    .stTabs [role="tab"]:hover { background-color: #273449 !important; }
+    .stTabs [role="tab"][aria-selected="true"] { background-color: #3a2412 !important; }
+    .stTabs [role="tab"][aria-selected="true"] p { color: #fdba74 !important; }
+    div[data-testid="stFileUploader"] {
+        background-color: #1e293b;
+        border-color: #334155;
+    }
+    div[data-testid="stFileUploader"] button {
+        background-color: #0f172a !important;
+        color: #e5e7eb !important;
+        border-color: #334155 !important;
+    }
+    .info-chip {
+        background: #1e2f4d;
+        border-color: #2c4a75;
+        color: #cfe2ff !important;
+    }
+    .info-chip b { color: #cfe2ff !important; }
+    .stButton > button:disabled { background: #334155 !important; }
+    .stButton > button:disabled * { color: #94a3b8 !important; }
+    button[kind="secondary"] {
+        background: #1e293b !important;
+    }
+    /* Le survol clair du mode jour rendait "Partager" illisible une fois ouvert */
+    button[kind="secondary"]:hover:not(:disabled) {
+        background: #273449 !important;
+    }
+    button[data-testid="stPopoverButton"],
+    button[data-testid="stPopoverButton"]:hover,
+    button[data-testid="stPopoverButton"]:focus,
+    button[data-testid="stPopoverButton"]:active,
+    button[kind="secondary"][data-testid="stPopoverButton"] {
+        background-color: #1e293b !important;
+        color: #f59e0b !important;
+        border-color: #f59e0b !important;
+    }
+    div[data-testid="stExpander"] {
+        background-color: #1e293b !important;
+        border-color: #334155 !important;
+    }
+    .tech-header { border-bottom-color: #334155; color: #fb923c !important; }
+    .item-style { color: #94a3b8 !important; }
+    .price-box.highlight .pb-value, .scenario-result,
+    .styled-table small.compo-state { color: #fb923c !important; }
+    .delta-good    { background: #064e3b; color: #a7f3d0 !important; }
+    .delta-bad     { background: #450a0a; color: #fecaca !important; }
+    .delta-neutral { background: #422006; color: #fde68a !important; }
+    .nego-box.offer { background: #052e24; border-color: #047857; }
+    .nego-box.offer .nego-value { color: #6ee7b7 !important; }
+    .nego-box.ceiling { background: #3b0d0d; border-color: #b91c1c; }
+    .nego-box.ceiling .nego-value { color: #fca5a5 !important; }
+    .nego-label, .nego-hint, .feedback-thanks { color: #94a3b8 !important; }
+    ul.tip-list li { border-bottom-color: #334155; }
+    .advice-card {
+        background: linear-gradient(135deg, #052e24, #064e3b);
+        border-color: #047857;
+    }
+    .advice-card .advice-title { color: #6ee7b7 !important; }
+    .advice-card p { color: #d1fae5 !important; }
+    .advice-note { color: #6ee7b7 !important; }
+    .error-card { background: #3b0d0d; border-color: #7f1d1d; }
+    .error-title { color: #fca5a5 !important; }
+    .error-text { color: #fecaca !important; }
+    .st-key-price_card, .st-key-feedback_card {
+        background: #1e293b;
+        border-color: #334155;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+    .preview-wrap img { border-color: #1e293b; }
+    .disclaimer { color: #94a3b8 !important; }
+}

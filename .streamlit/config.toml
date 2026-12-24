@@ -1,0 +1,7 @@
+[server]
+# Un client qui perd le réseau, ou qui change d'application pour écrire au vendeur, retrouve
+# ses photos et son rapport s'il revient dans les 30 minutes (2 minutes par défaut).
+disconnectedSessionTTL = 1800
+# Taille maximale d'une photo, en Mo (200 par défaut). Les photos de téléphone font 3 à 12 Mo,
+# et sont en général allégées sur le téléphone avant l'envoi.
+maxUploadSize = 25
