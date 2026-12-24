@@ -4,20 +4,19 @@ import json
 import queue
 import re
 import threading
-import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-import google.generativeai as genai
 import pandas as pd
 import streamlit as st
 from PIL import Image
 from streamlit_gsheets import GSheetsConnection
 
+from gaskiyar.gemini import ERROR_MESSAGES, AnalysisError, analyze_photos
 from gaskiyar.photos import (
-    AI_IMAGE_MAX_DIM, MAX_PHOTOS, image_part, image_to_data_uri, prepare_image_for_ai,
+    AI_IMAGE_MAX_DIM, MAX_PHOTOS, image_to_data_uri, prepare_image_for_ai, to_jpeg,
 )
 from gaskiyar.rapport import (
     VERDICTS, build_summary, esc, extract_json, fmt_fcfa, fmt_range, is_furniture_answer,
@@ -215,214 +214,6 @@ def load_photo(uploaded_file):
         except Exception:
             cache[key] = None
     return cache[key]
-
-def friendly_error_message(raw_msg):
-    """Traduit une erreur technique (Gemini/réseau) en message compréhensible."""
-    msg = str(raw_msg or "")
-    low = msg.lower()
-    if "clé api manquante" in low:
-        return "Clé API manquante. Ouvrez la section Configuration ci-dessus."
-    if "aucune photo lisible" in low:
-        return "Aucune photo lisible. Ajoutez une photo JPG ou PNG du meuble."
-    if "api key not valid" in low or "api_key_invalid" in low:
-        return "Clé API invalide. Vérifiez-la dans la section Configuration ci-dessus."
-    if is_overload_error(msg) or "quota" in low or "surcharge" in low:
-        return "Le service IA est momentanément surchargé. Réessayez dans quelques secondes."
-    if "timeout" in low or "deadline" in low:
-        return "La connexion a pris trop de temps. Vérifiez votre réseau et réessayez."
-    if "network" in low or "connection" in low or "resolve" in low:
-        return "Problème de connexion réseau. Vérifiez votre connexion internet."
-    if "response.text" in low or "finish_reason" in low or "blocked" in low or "safety" in low:
-        return "L'IA n'a pas pu analyser cette photo. Essayez avec une autre photo, plus nette et bien cadrée."
-    if "404" in msg or "not found" in low:
-        return "Le modèle d'IA a changé. Réessayez : l'application va choisir automatiquement le bon modèle."
-    return "Une erreur inattendue s'est produite pendant l'analyse. Réessayez avec une photo plus nette."
-
-def is_overload_error(msg):
-    """Erreurs temporaires côté Google (quota dépassé, modèle surchargé)."""
-    low = str(msg).lower()
-    return "429" in low or "503" in low or "overloaded" in low or "unavailable" in low
-
-# --- SCANNER MODÈLES GEMINI ---
-# Variantes spécialisées (voix, génération d'images, temps réel...) qui acceptent
-# generateContent mais ne savent pas analyser une photo et répondre en JSON.
-UNSUITABLE_MODEL_HINTS = ("tts", "image", "live", "audio", "embedding", "aqa",
-                          "robotics", "computer-use", "gemma", "learnlm")
-# Alias maintenu par Google vers le dernier modèle Flash (si la liste est inaccessible).
-FALLBACK_MODEL = "models/gemini-flash-latest"
-
-def pick_model(model_names):
-    """Choisit le meilleur modèle : Flash (rapide) stable de la version la plus
-    récente, puis Flash-Lite, puis Pro ; les préversions passent après."""
-    candidates = [n for n in model_names
-                  if not any(hint in n.lower() for hint in UNSUITABLE_MODEL_HINTS)]
-    if not candidates:
-        return model_names[0] if model_names else None
-
-    def rank(name):
-        low = name.lower()
-        version = re.search(r"gemini-(\d+(?:\.\d+)?)", low)
-        if "flash" in low:
-            family = 1 if "lite" in low else 0
-        else:
-            family = 2 if "pro" in low else 3
-        unstable = any(tag in low for tag in ("preview", "exp", "thinking"))
-        return (family, unstable, -float(version.group(1)) if version else 0.0)
-
-    return min(candidates, key=rank)
-
-def find_best_model_dynamic(api_key):
-    # Le modèle disponible ne change pas en cours de session : on évite de
-    # rappeler list_models() (aller-retour réseau) à chaque nouvelle analyse.
-    cached = st.session_state.get("gemini_model_cache")
-    if cached and cached.get("api_key") == api_key:
-        return cached["model"], None
-    try:
-        available_models = []
-        for m in genai.list_models():
-            if 'generateContent' in m.supported_generation_methods:
-                available_models.append(m.name)
-        if not available_models:
-            return None, "Aucun modèle trouvé."
-        chosen = pick_model(available_models)
-        st.session_state.gemini_model_cache = {"api_key": api_key, "model": chosen}
-        return chosen, None
-    except Exception as e:
-        return FALLBACK_MODEL, str(e)
-
-# --- ANALYSE IA ---
-# Délai max de chaque appel à l'IA (analyse de 1 à MAX_PHOTOS photos) avant d'afficher un
-# message clair. Une seule nouvelle tentative est faite, et seulement si l'IA répond
-# par une erreur de surcharge ou refuse le mode JSON : jamais après un délai dépassé.
-AI_TIMEOUT_SECONDS = 120
-
-def analyze_image_pro(images, price, api_key, offer_details=""):
-    genai.configure(api_key=api_key)
-    model_name, scan_error = find_best_model_dynamic(api_key)
-    if not model_name:
-        return None, scan_error
-
-    if price:
-        price_context = f"Prix demandé par le vendeur : {price} FCFA"
-    else:
-        price_context = "le vendeur n'a pas encore donné de prix : estime seulement sa valeur"
-    # Précisions du client (ex : "salon 7 places") : indispensables quand le vendeur
-    # n'a photographié qu'une partie de l'ensemble, pour estimer l'offre complète.
-    offer_context = (
-        f"\n    Le client précise ce que propose le vendeur : « {offer_details} ». Sers-t'en pour "
-        "connaître la composition de l'offre (nombre de places, pièces comprises...), y compris "
-        "les pièces absentes des photos."
-        if offer_details else ""
-    )
-    prompt = f"""
-    Tu es un expert menuisier à Niamey (Niger). Analyse ce meuble ou cet ensemble de meubles ({price_context}).{offer_context}
-    Tu reçois une ou plusieurs photos (jusqu'à {MAX_PHOTOS}) d'UNE MÊME OFFRE : soit un seul meuble
-    (plusieurs angles, gros plans), soit un ENSEMBLE ASSORTI vendu en une fois (ex : salon 7 places
-    = canapés + fauteuils, chambre à coucher = lit + armoire + chevets, table + chaises).
-    Croise les informations entre les photos pour affiner ton diagnostic (structure, matériaux, défauts).
-
-    Liste des objets acceptés : Canapé, fauteuil, table basse, meuble TV, lit, armoire, commode, chevet, table à manger, chaise, buffet, bureau, bibliothèque, console, meuble à chaussures, dressing, lit superposé, canapé-lit, banquette, table de cuisine, tabouret, meuble sous-vasque, et les ensembles de ces meubles (salon complet, chambre à coucher, salle à manger).
-
-    RÈGLE DE VALIDATION STRICTE : examine CHAQUE photo individuellement et juge son SUJET PRINCIPAL.
-    Sont VALIDES :
-    - une photo de DÉTAIL (gros plan sur le tissu, le bois, un pied, un tiroir, une charnière,
-      une rayure, un assemblage...), même si le meuble n'y apparaît pas en entier : c'est
-      justement ce qui permet un diagnostic précis ;
-    - les photos des différentes PIÈCES d'un même ensemble, prises séparément (le vendeur n'a pas
-      toujours de vue d'ensemble) : on les reconnaît au même tissu, à la même couleur, à la même
-      finition ou au même style ;
-    - une capture d'écran d'annonce (Marketplace, WhatsApp...) : ignore l'interface du téléphone
-      (barre d'état, boutons, bandes noires).
-    Le décor autour du meuble (tapis, rideaux, objets posés, autre meuble au second plan) n'est
-    jamais un motif de refus.
-    En revanche, si NE SERAIT-CE QU'UNE SEULE des photos a pour sujet autre chose qu'un meuble
-    (personne, animal, véhicule, autre objet) ou est totalement floue ou vide, OU si les photos
-    montrent des meubles sans rapport entre eux (ni le même meuble, ni le même ensemble), renvoie
-    pour l'ensemble de la soumission, même si les autres photos sont valides :
-    {{"is_furniture": false, "raison_refus": "Explication courte pour l'utilisateur, ex : La photo 2 montre une moto."}}
-
-    Sinon, renvoie un JSON valide STRICT :
-    {{
-        "is_furniture": true,
-        "titre": "Type précis (ex: Table de chevet)",
-        "style": "Style identifié",
-        "verdict_prix": "Cher / Correct / Affaire",
-        "prix_estime_min": 15000,
-        "prix_estime_max": 25000,
-        "scores": {{
-            "solidite": 75,
-            "materiaux": 60,
-            "restauration": 90,
-            "global": 70
-        }},
-        "composition_materiau": [
-            {{"couche": "Matière Principale", "compo": "ex: Bois massif", "etat": "ex: Bon"}},
-            {{"couche": "Finition/Tissu", "compo": "ex: Vernis", "etat": "ex: Rayé"}}
-        ],
-        "avis_menuisier": "Avis structure...",
-        "avis_tapissier": "Avis finition...",
-        "scenarios": [
-            {{"titre": "Réparer", "icone": "🛠️", "cout": "Cher", "resultat": "Moyen"}},
-            {{"titre": "Housse/Vernis", "icone": "✨", "cout": "Faible", "resultat": "Bon"}},
-            {{"titre": "Négocier", "icone": "🤝", "cout": "0", "resultat": "Top"}}
-        ],
-        "arguments_negociation": [
-            "Défaut visible à montrer au vendeur pour faire baisser le prix"
-        ],
-        "points_a_verifier": [
-            "Vérification rapide à faire sur place avant de payer"
-        ],
-        "recommandation_finale": "Conseil court et actionnable."
-    }}
-    RÈGLES :
-    - Les scores sont sur 100.
-    - prix_estime_min et prix_estime_max sont des nombres entiers en FCFA : la valeur d'occasion
-      de CE meuble (ou de TOUT l'ensemble) dans son état réel, cohérente avec le marché de Niamey
-      (Katako, Wadata, Marketplace).
-    - Pour un ensemble : "titre" donne sa composition (ex : "Salon 7 places : canapé 3 places +
-      canapé 2 places + 2 fauteuils") ; prix, scores et avis portent sur l'ensemble complet, y
-      compris les pièces annoncées par le client mais absentes des photos (suppose-les dans le
-      même état et ajoute dans points_a_verifier de les examiner sur place). Si un meuble visible
-      n'est peut-être pas compris dans l'offre (ex : table basse), ajoute dans points_a_verifier
-      de demander au vendeur s'il est inclus dans le prix.
-    - verdict_prix compare le prix demandé à ta fourchette : "Affaire" s'il est en dessous,
-      "Correct" s'il est dedans, "Cher" s'il est au-dessus (vide si aucun prix n'est donné).
-    - arguments_negociation : 2 ou 3 arguments courts et concrets, tirés des défauts visibles
-      sur les photos (liste vide si le meuble n'a pas de défaut visible).
-    - points_a_verifier : 2 à 4 vérifications rapides adaptées à ce meuble (5 au plus pour un
-      ensemble), impossibles à voir sur photo (tiroirs, portes, pieds, termites, odeurs, ressorts,
-      mousse...).
-    - Écris en français simple, avec des phrases courtes.
-    """
-
-    parts = [image_part(img) for img in images]  # encodées une fois, même si nouvel essai
-
-    def generate(json_mode=True):
-        # Mode JSON natif de Gemini : réponse directement exploitable (moins
-        # d'"Erreur de lecture"). Délai max pour ne pas bloquer sur un réseau lent.
-        config = {"response_mime_type": "application/json"} if json_mode else None
-        model = genai.GenerativeModel(model_name, generation_config=config)
-        response = model.generate_content(
-            [prompt, *parts], request_options={"timeout": AI_TIMEOUT_SECONDS}
-        )
-        return response.text
-
-    try:
-        try:
-            return generate(), model_name
-        except Exception as e:
-            low = str(e).lower()
-            if "mime" in low or "json mode" in low:
-                return generate(json_mode=False), model_name
-            if is_overload_error(e):
-                time.sleep(2)
-                return generate(), model_name
-            raise
-    except Exception as e:
-        if "404" in str(e) or "not found" in str(e).lower():
-            # Modèle retiré entre-temps : on force un nouveau scan au prochain essai.
-            st.session_state.pop("gemini_model_cache", None)
-        return None, str(e)
 
 # --- HERO ---
 st.markdown("""
@@ -749,11 +540,11 @@ def render_result(result):
     render_preview(result.get("previews"))
 
     if status == "error":
-        raw_msg = str(result.get("error_msg") or "")
+        raw_msg = result["error_msg"]
         st.markdown(
             '<div class="tech-card error-card">'
             '<div class="error-title">❌ Analyse impossible</div>'
-            f'<div class="error-text">{html.escape(friendly_error_message(raw_msg))}</div>'
+            f'<div class="error-text">{esc(ERROR_MESSAGES[result["error_kind"]])}</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1070,8 +861,7 @@ if st.session_state.processing:
     if not api_key or not photos:
         # Message conservé dans le résultat (un simple st.error disparaîtrait au rerun).
         st.session_state.last_analysis = {
-            "status": "error",
-            "error_msg": "Clé API manquante" if not api_key else "Aucune photo lisible",
+            "status": "error", "error_kind": "no_key" if not api_key else "no_photo", "error_msg": "",
             "previews": [image_to_data_uri(img) for img in photos], "price": price_input,
         }
         st.session_state.processing = False
@@ -1099,7 +889,11 @@ if st.session_state.processing:
             st.write("🔎 Reconnaissance de l'objet...")
             st.write("🧬 Analyse des matériaux et de la structure...")
             st.write("⚖️ Comparaison aux prix du marché nigérien...")
-            raw_text, info_msg = analyze_image_pro(images, price_input, api_key, offer_details)
+            raw_text = error = None
+            try:
+                raw_text = analyze_photos([to_jpeg(img) for img in images], price_input, offer_details, api_key)
+            except AnalysisError as e:
+                error = e
             if raw_text:
                 status_box.update(label="✅ Rapport d'expertise généré", state="complete", expanded=False)
             else:
@@ -1109,7 +903,8 @@ if st.session_state.processing:
         raw_data = extract_json(raw_text) if raw_text else None
         if not raw_text:
             st.session_state.last_analysis = {
-                "status": "error", "error_msg": info_msg, "previews": previews, "price": price_input
+                "status": "error", "error_kind": error.kind, "error_msg": str(error),
+                "previews": previews, "price": price_input
             }
         elif raw_data is None:
             st.session_state.last_analysis = {

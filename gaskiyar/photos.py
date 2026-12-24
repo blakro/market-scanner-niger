@@ -42,11 +42,8 @@ def prepare_image_for_ai(image, max_dim=AI_IMAGE_MAX_DIM):
     return image if image.mode == "RGB" else image.convert("RGB")
 
 
-def image_part(img):
-    """Photo prête à envoyer à l'IA, en JPEG. Passée telle quelle (objet PIL), la
-    bibliothèque Gemini l'enverrait en WebP sans perte : environ 10 fois plus lourd
-    (1,5 Mo par photo de 1280 px, près de 8 Mo pour 5 photos) et lent à encoder
-    (environ 0,5 s par photo sur le serveur, contre quelques millisecondes)."""
+def to_jpeg(img):
+    """Photo préparée, encodée en JPEG pour l'envoi à l'IA (environ 130 Ko pour 1280 px)."""
     buffer = io.BytesIO()
     img.save(buffer, format="JPEG", quality=90)
-    return {"mime_type": "image/jpeg", "data": buffer.getvalue()}
+    return buffer.getvalue()
