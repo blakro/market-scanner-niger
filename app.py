@@ -1,20 +1,17 @@
 import html
 import inspect
 import json
-import queue
 import re
-import threading
 import uuid
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-import pandas as pd
 import streamlit as st
 from PIL import Image
-from streamlit_gsheets import GSheetsConnection
 
 from gaskiyar.gemini import ERROR_MESSAGES, AnalysisError, analyze_photos
+from gaskiyar.journal import Journal, is_configured
 from gaskiyar.photos import (
     AI_IMAGE_MAX_DIM, MAX_PHOTOS, image_to_data_uri, prepare_image_for_ai, to_jpeg,
 )
@@ -107,70 +104,41 @@ def relaunch_analysis():
     st.session_state.processing = True
     st.rerun()
 
-# --- API KEY ---
-api_key = None
-if "GOOGLE_API_KEY" in st.secrets:
-    api_key = st.secrets["GOOGLE_API_KEY"]
+# --- SECRETS ET CLÉ API ---
+def read_secret(name, default=None):
+    """Valeur d'un secret de l'application, ou default s'il n'est pas défini."""
+    try:
+        return st.secrets[name]
+    except KeyError:
+        return default
+    except FileNotFoundError as e:
+        # Aucun fichier de secrets : l'application doit quand même s'ouvrir. Un fichier
+        # présent mais mal écrit reste signalé, sinon la clé semblerait ignorée sans raison.
+        if "parsing" in str(e):
+            raise
+        return default
 
+# Un espace ou un retour à la ligne copié avec la clé la rendrait invalide.
+api_key = str(read_secret("GOOGLE_API_KEY", "")).strip()
 if not api_key:
     with st.expander("🔐 Configuration Clé API"):
-        api_key = st.text_input("Clé API Google Gemini", type="password")
+        api_key = st.text_input("Clé API Google Gemini", type="password").strip()
 
-# --- SAUVEGARDE VERS GOOGLE SHEETS ---
-def run_sheet_op(op):
-    """Ajoute la ligne d'une analyse, ou renseigne l'avis 👍/👎 du client sur sa ligne."""
-    try:
-        conn = st.connection("gsheets", type=GSheetsConnection)
-        # Si la lecture échoue (réseau...), on n'écrit rien : conn.update() remplace
-        # toute la feuille, écrire la seule nouvelle ligne effacerait l'historique.
-        existing_data = conn.read(worksheet="Sheet1", ttl=0)
-        if op["kind"] == "analysis":
-            new_data = pd.DataFrame([op["row"]])
-            if existing_data.empty:
-                updated_data = new_data
-            else:
-                updated_data = pd.concat([existing_data, new_data], ignore_index=True)
-        else:
-            if existing_data.empty or "ID_Analyse" not in existing_data.columns:
-                return
-            match = existing_data["ID_Analyse"].astype(str) == op["id"]
-            if not match.any():
-                return
-            updated_data = existing_data.copy()
-            if "Avis_Client" not in updated_data.columns:
-                updated_data["Avis_Client"] = None
-            # Colonne souvent vide (lue en float) : on la passe en texte avant d'écrire.
-            updated_data["Avis_Client"] = updated_data["Avis_Client"].astype(object)
-            updated_data.loc[match, "Avis_Client"] = op["value"]
-        conn.update(worksheet="Sheet1", data=updated_data)
-    except Exception:
-        pass
+# --- JOURNAL GOOGLE SHEETS (facultatif) ---
+@st.cache_resource(show_spinner=False)
+def open_journal(secrets):
+    return Journal(secrets)
 
-@st.cache_resource
-def sheet_writer():
-    """File d'attente traitée par un fil d'exécution dédié, partagé par toutes les
-    sessions : les écritures Google Sheets (lecture + réécriture de la feuille) se
-    font en arrière-plan sans faire attendre le client, et une à la fois, donc deux
-    analyses simultanées ne peuvent plus s'écraser. (Les journaux peuvent afficher
-    "missing ScriptRunContext" pour ce fil : avertissement sans conséquence.)"""
-    ops = queue.Queue()
-
-    def work():
-        while True:
-            run_sheet_op(ops.get())
-
-    threading.Thread(target=work, daemon=True, name="gk-sheets-writer").start()
-    return ops
-
-def queue_sheet_op(op):
-    sheet_writer().put(op)
+def journal():
+    """Journal partagé par toutes les sessions, ou None s'il n'est pas configuré."""
+    secrets = read_secret("connections", {}).get("gsheets", {})
+    return open_journal(dict(secrets)) if is_configured(secrets) else None
 
 def record_feedback(result, value):
-    """Mémorise l'avis 👍/👎 et l'enregistre (il n'était gardé qu'en session)."""
+    """Mémorise l'avis 👍/👎 du client et l'ajoute à la ligne de l'analyse dans le journal."""
     result["feedback"] = value
-    if result.get("id"):
-        queue_sheet_op({"kind": "feedback", "id": result["id"],
-                        "value": "👍" if value == "up" else "👎"})
+    if sheet := journal():
+        sheet.update(result["id"], {"Avis_Client": "👍" if value == "up" else "👎"})
     st.rerun()
 
 # --- UTILITAIRES ---
@@ -921,17 +889,17 @@ if st.session_state.processing:
             verdict_key = price_verdict(price_input, data)
             # Identifiant de ligne : permet d'y rattacher ensuite l'avis 👍/👎 du client.
             analysis_id = "GK-" + uuid.uuid4().hex[:10]
-            queue_sheet_op({"kind": "analysis", "row": {
-                "Date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                "Type_Meuble": data["titre"],
-                "Prix_FCFA": price_input or None,
-                "Score_Global": global_score,
-                "Verdict_IA": VERDICTS[verdict_key]["sheet"],
-                "Estimation_Min_FCFA": data["prix_estime_min"],
-                "Estimation_Max_FCFA": data["prix_estime_max"],
-                "ID_Analyse": analysis_id,
-                "Avis_Client": None,
-            }})
+            if sheet := journal():
+                sheet.add({
+                    "Date": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "Type_Meuble": data["titre"],
+                    "Prix_FCFA": price_input or None,
+                    "Score_Global": global_score,
+                    "Verdict_IA": VERDICTS[verdict_key]["sheet"],
+                    "Estimation_Min_FCFA": data["prix_estime_min"],
+                    "Estimation_Max_FCFA": data["prix_estime_max"],
+                    "ID_Analyse": analysis_id,
+                })
             st.session_state.last_analysis = {
                 "status": "success", "id": analysis_id, "data": data,
                 "previews": previews, "price": price_input
