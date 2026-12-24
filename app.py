@@ -220,6 +220,7 @@ with st.expander("📐 Conseils pour une photo réussie"):
 - ✅ Pour un **ensemble** (salon, chambre...), photographiez chaque pièce et précisez sa composition sous le prix (ex : salon 7 places).
 - ❌ Évitez les photos floues ou prises de trop loin.
 - ❌ Évitez les arrière-plans encombrés qui perturbent l'analyse.
+- 🔒 Sur une **capture d'écran**, masquez les noms et les numéros de téléphone : les photos sont envoyées à Google Gemini.
 """)
 
 # --- HISTORIQUE DE SESSION ---
@@ -777,6 +778,7 @@ if st.session_state.last_analysis:
 # --- FOOTER ---
 st.markdown("""
     <div style='text-align: center; margin-top: 50px; color: #6b7280; font-size: 0.85em;'>
+        <div style="margin-bottom:10px;">🔒 Vos photos sont envoyées à Google Gemini pour l'analyse, puis effacées de l'application à la fin de votre visite.</div>
         <div>Made in Niger with ❤️ by <b>Moh</b></div>
         <div style="margin-top:4px; font-size:0.9em; opacity:0.8;">
             Propulsé par Google Gemini · <a href="https://github.com/blakro/market-scanner-niger" target="_blank" style="color:#ea580c; text-decoration:none;">GitHub</a>
