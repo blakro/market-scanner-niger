@@ -27,7 +27,7 @@ class Page:
     """L'application ouverte par un client."""
 
     def __init__(self):
-        self.galerie, self.camera = [], None
+        self.galerie, self.camera, self.cles = [], None, {}
         self.test = AppTest.from_file(APP, default_timeout=20)
         self.test.secrets["GOOGLE_API_KEY"] = "cle-de-test"
 
@@ -42,6 +42,10 @@ class Page:
         bouton, = [b for b in self.test.button if texte in b.label]
         assert not bouton.disabled
         bouton.click()
+        return self.ouvrir()
+
+    def photographier(self, photo):
+        self.camera = photo
         return self.ouvrir()
 
     def prix(self, montant):
@@ -60,6 +64,11 @@ class Page:
     def historique(self):
         return [m.value.replace("\u00a0", " ") for m in self.test.markdown if "· Score" in m.value]
 
+    def photos_pretes(self):
+        """Texte et nombre de miniatures de la liste des photos choisies."""
+        liste = [m.value for m in self.test.markdown if '<div class="photo-strip">' in m.value]
+        return (liste[0].split("✅ ")[1].split("</b>")[0], liste[0].count("<img")) if liste else None
+
     def boutons(self):
         return [b.label for b in self.test.button]
 
@@ -70,9 +79,24 @@ class Page:
 @pytest.fixture
 def page(gemini, monkeypatch):
     page = Page()
+
+    def nouvelle_cle(champ, key):  # comme Streamlit : une nouvelle clé vide le champ
+        ancienne, page.cles[champ] = page.cles.get(champ, key), key
+        return key != ancienne
+
+    def file_uploader(*args, key, **options):
+        if nouvelle_cle("galerie", key):
+            page.galerie = []
+        return page.galerie
+
+    def camera_input(*args, key, **options):
+        if nouvelle_cle("camera", key):
+            page.camera = None
+        return page.camera
+
     # AppTest ne sait pas envoyer de photo dans les versions les plus anciennes de Streamlit.
-    monkeypatch.setattr(st, "file_uploader", lambda *a, **k: page.galerie)
-    monkeypatch.setattr(st, "camera_input", lambda *a, **k: page.camera)
+    monkeypatch.setattr(st, "file_uploader", file_uploader)
+    monkeypatch.setattr(st, "camera_input", camera_input)
     return page
 
 
@@ -118,6 +142,64 @@ def test_sans_cle_api(page, gemini):
     page.ouvrir().toucher("Lancer l'analyse")
     assert "Clé API manquante" in page.texte()
     assert not gemini.analyses
+
+
+def test_plusieurs_photos_a_la_camera_et_dans_la_galerie(page, gemini):
+    page.ouvrir().photographier(photo("1.jpg", "sienna"))
+    assert page.photos_pretes() == ("1 photo prête", 1)
+    page.toucher("Prendre une autre photo")
+    assert page.photos_pretes() == ("1 photo prête", 1)  # gardée, et la caméra est rouverte
+    page.photographier(photo("2.jpg", "gray"))
+    page.galerie = [photo("3.jpg", "navy")]
+    page.ouvrir().toucher("Lancer l'analyse")
+    assert page.photos_pretes() == ("3 photos prêtes", 3)
+    assert len(gemini.analyses[0][1]["contents"][0]["parts"]) == 1 + 3
+    page.toucher("Nouvelle analyse")
+    assert (page.test.session_state.shots, page.camera, page.galerie) == ([], None, [])
+
+
+def test_retirer_une_photo_de_la_camera(page):
+    page.ouvrir().photographier(photo("1.jpg", "sienna")).toucher("Prendre une autre photo")
+    page.photographier(photo("2.jpg", "gray")).toucher("Prendre une autre photo")
+    assert page.photos_pretes() == ("2 photos prêtes", 2)
+    page.toucher("Retirer la photo 2")
+    assert page.photos_pretes() == ("1 photo prête", 1)
+    assert "↩️ Retirer la photo 1" in page.boutons()
+
+
+def test_cinq_photos_au_maximum(page, gemini):
+    page.galerie = [photo(f"{c}.jpg", c) for c in ("red", "green", "blue", "gray", "navy", "gold")]
+    page.ouvrir()
+    assert page.photos_pretes() == ("5 photos prêtes", 5)
+    assert any("Seules les 5 premières photos" in c.value for c in page.test.caption)
+    page.photographier(photo("camera.jpg", "sienna"))
+    assert "➕ Prendre une autre photo" not in page.boutons()
+
+
+def test_meme_photo_choisie_deux_fois(page):
+    page.galerie = [photo("a.jpg"), photo("b.jpg")]
+    assert page.ouvrir().photos_pretes() == ("1 photo prête", 1)
+
+
+def test_photo_illisible(page):
+    illisible = io.BytesIO(b"pas une image")
+    illisible.name, illisible.file_id = "<b>notes.jpg", "x"
+    page.galerie = [illisible, photo()]
+    page.ouvrir()
+    assert "Photo illisible ignorée : &lt;b&gt;notes.jpg" in page.texte()
+    assert page.photos_pretes() == ("1 photo prête", 1)
+
+
+def test_l_historique_ne_decale_pas_la_page(page):
+    """Un élément qui change de rang est recréé par Streamlit : la caméra se rouvrait et
+    l'onglet choisi était perdu à l'arrivée du premier rapport."""
+    def rang_des_onglets():
+        return next(rang for rang, bloc in page.test.main.children.items() if page.test.tabs[0] in bloc)
+
+    page.galerie = [photo()]
+    avant = page.ouvrir() and rang_des_onglets()
+    page.toucher("Lancer l'analyse").ouvrir()
+    assert page.historique() and rang_des_onglets() == avant
 
 
 def test_coupure_pendant_l_analyse(page, gemini, coupure):

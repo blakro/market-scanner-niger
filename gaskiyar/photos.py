@@ -1,16 +1,38 @@
 """Préparation des photos : taille, orientation, format d'envoi à l'IA."""
 
 import base64
+import hashlib
 import io
+from typing import NamedTuple
 
 from PIL import Image, ImageOps
 
 # Taille maximale (en pixels) des photos envoyées à l'IA. Les photos choisies dans
 # la galerie sont en général déjà réduites à cette taille dans le navigateur, avant
-# l'envoi (voir PHOTO_SHRINK_SCRIPT) : quelques centaines de Ko au lieu de plusieurs Mo.
+# l'envoi (voir page.js) : quelques centaines de Ko au lieu de plusieurs Mo.
 AI_IMAGE_MAX_DIM = 1280
 # Nombre maximal de photos analysées ensemble (angles, détails, pièces d'un ensemble).
 MAX_PHOTOS = 5
+
+
+class Photo(NamedTuple):
+    """Photo prête à être analysée et affichée. L'image décodée n'est pas gardée : elle prend
+    environ 4 Mo de mémoire, contre 200 Ko ici, pendant toute la session du client."""
+    key: str      # empreinte de l'image : reconnaît une photo envoyée deux fois
+    jpeg: bytes   # pour l'IA
+    preview: str  # pour le rapport (image insérée dans le HTML)
+    thumb: str    # pour la liste des photos choisies, sous le formulaire
+
+
+def load_photo(file):
+    """Prépare une photo envoyée par le client. Renvoie None si le fichier est illisible."""
+    try:
+        image = prepare_image_for_ai(Image.open(file))
+        jpeg = to_jpeg(image)
+        return Photo(hashlib.sha256(jpeg).hexdigest(), jpeg,
+                     image_to_data_uri(image), image_to_data_uri(image, 160))
+    except Exception:
+        return None
 
 
 def image_to_data_uri(img, max_dim=480):

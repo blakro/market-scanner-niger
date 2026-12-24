@@ -51,3 +51,27 @@ def test_miniature_integree_au_html():
     entete, donnees = uri.split(",", 1)
     assert entete == "data:image/jpeg;base64"
     assert Image.open(io.BytesIO(base64.b64decode(donnees))).size == (480, 360)
+
+
+def envoi(couleur="red", taille=(3000, 4000)):
+    """Le fichier tel qu'envoyé par le client."""
+    tampon = io.BytesIO()
+    Image.new("RGB", taille, couleur).save(tampon, "JPEG")
+    return tampon
+
+
+def test_photo_prete_pour_l_analyse():
+    photo = photos.load_photo(envoi())
+    assert Image.open(io.BytesIO(photo.jpeg)).size == (960, 1280)
+    tailles = [Image.open(io.BytesIO(base64.b64decode(uri.split(",")[1]))).size for uri in (photo.preview, photo.thumb)]
+    assert tailles == [(360, 480), (120, 160)]
+
+
+def test_meme_photo_reconnue():
+    assert photos.load_photo(envoi()).key == photos.load_photo(envoi()).key
+    assert photos.load_photo(envoi()).key != photos.load_photo(envoi("blue")).key
+
+
+@pytest.mark.parametrize("contenu", [b"", b"pas une image", envoi().getvalue()[:400]])
+def test_fichier_illisible(contenu):
+    assert photos.load_photo(io.BytesIO(contenu)) is None

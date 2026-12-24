@@ -10,14 +10,11 @@ from pathlib import Path
 from urllib.parse import quote
 
 import streamlit as st
-from PIL import Image
 
 from gaskiyar.analyse import in_background, run_analysis
 from gaskiyar.gemini import ERROR_MESSAGES
 from gaskiyar.journal import Journal, is_configured, price_cells
-from gaskiyar.photos import (
-    AI_IMAGE_MAX_DIM, MAX_PHOTOS, image_to_data_uri, prepare_image_for_ai, to_jpeg,
-)
+from gaskiyar.photos import AI_IMAGE_MAX_DIM, MAX_PHOTOS, load_photo
 from gaskiyar.rapport import (
     NIAMEY_TIME, VERDICTS, advice_note, build_summary, esc, fmt_fcfa, fmt_range, negotiation_plan,
     price_delta, price_verdict, score_color,
@@ -39,9 +36,14 @@ st.markdown(f"<style>\n{CSS}</style>", unsafe_allow_html=True)
 # components.html est déprécié (retrait annoncé par Streamlit) : on utilise
 # st.html(unsafe_allow_javascript=True), disponible à partir de Streamlit 1.52.
 # Cette version exige Python 3.10 : une app restée en Python 3.9 garde une version
-# plus ancienne de Streamlit, d'où le repli sur components.html. Les scripts visent
-# window.parent.document, valable dans les deux cas (page directe ou iframe).
+# plus ancienne de Streamlit, d'où le repli sur components.html.
 HTML_SUPPORTS_JS = "unsafe_allow_javascript" in inspect.signature(st.html).parameters
+
+# Fenêtre de l'application, vue depuis un script. components.html place le script dans son
+# propre cadre : l'application est la fenêtre du dessus. Avec st.html, il est dans la page
+# même. Surtout pas window.parent alors : Streamlit Cloud affiche l'application dans un
+# cadre, et window.parent y désigne la page qui l'entoure (les scripts n'avaient aucun effet).
+APP_WINDOW = "window" if HTML_SUPPORTS_JS else "window.parent"
 
 def inject_html(code, height=0):
     # Attention : st.html filtre le code avec DOMPurify, qui supprime en entier tout
@@ -53,31 +55,25 @@ def inject_html(code, height=0):
         import streamlit.components.v1 as components
         components.html(code, height=height)
 
-# META TAGS MOBILE (couleur de barre d'adresse + ajout à l'écran d'accueil "app-like")
-inject_html("""
-<script>
-(function() {
-    const head = window.parent.document.head;
-    function addMeta(name, content) {
-        if (head.querySelector(`meta[name="${name}"]`)) return;
-        const m = document.createElement('meta');
-        m.name = name;
-        m.content = content;
-        head.appendChild(m);
-    }
-    addMeta('theme-color', '#ea580c');
-    addMeta('apple-mobile-web-app-capable', 'yes');
-    addMeta('apple-mobile-web-app-status-bar-style', 'black-translucent');
-    addMeta('apple-mobile-web-app-title', 'Gaskiyar Kaya');
-})();
-</script>
-""")
+# RÉGLAGES DE LA PAGE DANS LE NAVIGATEUR (voir gaskiyar/page.js)
+# Mini-photo de 2×1 px marquée « tournée d'un quart de tour » (EXIF orientation 6) :
+# un navigateur qui applique l'orientation l'affiche en 1×2 px.
+ORIENTATION_TEST_JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDAFA3PEY8MlBGQUZaVVBfeMiCeG5uePWvuZHI////////////////////////////////////////////////////2wBDAVVaWnhpeOuCguv/////////////////////////////////////////////////////////////////////////wAARCAABAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwC7RRRQB//Z"
+PAGE_SCRIPT = (Path(__file__).parent / "gaskiyar" / "page.js").read_text(encoding="utf-8")
+PAGE_CONFIG = {
+    "maxDim": AI_IMAGE_MAX_DIM, "maxPhotos": MAX_PHOTOS, "orientationTest": ORIENTATION_TEST_JPEG,
+    "shrink": HTML_SUPPORTS_JS,  # pas dans un cadre : l'interception s'arrêterait avec lui
+}
+inject_html(f"<script>(function() {{\n{PAGE_SCRIPT}\n"
+            f"gaskiyarPage({APP_WINDOW}, {json.dumps(PAGE_CONFIG)});\n}})();</script>")
 
 # --- ÉTAT DE SESSION ---
 for name, default in {
-    # Deux compteurs séparés : on peut vider la photo sans effacer le prix (ni les
-    # précisions sur l'offre) déjà saisis.
-    "photo_version": 0, "price_version": 0, "photo_cache": {},
+    # Compteurs séparés : on peut vider les photos sans effacer le prix (ni les précisions
+    # sur l'offre) déjà saisis, ou rouvrir la caméra sans vider la galerie.
+    "photo_version": 0, "camera_version": 0, "price_version": 0,
+    "photo_cache": {},      # photos préparées, par fichier envoyé
+    "shots": [],            # photos gardées pour en prendre une autre avec la caméra
     "pending": None,        # analyse en cours (voir launch_analysis)
     "last_analysis": None,  # résultat affiché
     "history": [],          # résultats réussis, du plus récent au plus ancien
@@ -87,11 +83,13 @@ for name, default in {
     st.session_state.setdefault(name, default)
 
 def reset_analysis(keep_price=False):
-    """Efface le résultat et force le reset des widgets (photo, et prix + précisions
+    """Efface le résultat et force le reset des widgets (photos, et prix + précisions
     sur l'offre sauf si keep_price)."""
     st.session_state.last_analysis = None
     st.session_state.pending = None
+    st.session_state.shots = []
     st.session_state.photo_version += 1
+    st.session_state.camera_version += 1
     if not keep_price:
         st.session_state.price_version += 1
     st.rerun()
@@ -180,6 +178,12 @@ def public_app_url():
     url = re.sub(r"/~/\+/?$", "", url.split("?")[0].split("#")[0]).rstrip("/")
     return url if url.startswith("https://") else None
 
+def photo_tags(uris):
+    # Numérotées (style.css) : l'IA peut répondre « la photo 2 montre une moto ».
+    return "".join(
+        f'<span class="photo"><img src="{uri}" alt="Photo {i}"></span>' for i, uri in enumerate(uris, 1)
+    )
+
 def render_preview(previews):
     """Affiche les photos centrées : une grande, ou des miniatures (3 par rangée).
     previews : miniatures déjà encodées (image_to_data_uri), gardées dans le
@@ -189,28 +193,7 @@ def render_preview(previews):
     if not previews:
         return
     layout = "preview-single" if len(previews) == 1 else "preview-multi"
-    tags = "".join(
-        f'<img src="{uri}" alt="Photo du meuble {i + 1}">'
-        for i, uri in enumerate(previews)
-    )
-    st.markdown(f'<div class="preview-wrap {layout}">{tags}</div>', unsafe_allow_html=True)
-
-def photo_key(uploaded_file):
-    return getattr(uploaded_file, "file_id", None) or f"{uploaded_file.name}-{uploaded_file.size}"
-
-def load_photo(uploaded_file):
-    """Ouvre une photo envoyée, la redresse selon son orientation EXIF (sinon les
-    photos de téléphone apparaissent couchées, pour l'utilisateur comme pour l'IA)
-    et la prépare pour l'analyse. Renvoie None si le fichier est illisible.
-    Mis en cache par fichier : pas de redécodage à chaque interaction."""
-    cache = st.session_state.photo_cache
-    key = photo_key(uploaded_file)
-    if key not in cache:
-        try:
-            cache[key] = prepare_image_for_ai(Image.open(uploaded_file))
-        except Exception:
-            cache[key] = None
-    return cache[key]
+    st.markdown(f'<div class="preview-wrap {layout}">{photo_tags(previews)}</div>', unsafe_allow_html=True)
 
 # --- HERO ---
 st.markdown("""
@@ -225,7 +208,7 @@ st.markdown("""
 st.markdown(f"""
 <div class="info-chip">
     <span style="font-size:1.2em;">ℹ️</span>
-    <div><b>Une photo suffit</b>, ajoutez jusqu'à {MAX_PHOTOS} photos (autres angles, détails ou pièces d'un même ensemble) pour une analyse plus précise. JPG · PNG · WEBP</div>
+    <div><b>Une photo suffit</b>, {MAX_PHOTOS} au maximum : autres angles, détails, pièces d'un même ensemble...</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -240,8 +223,12 @@ with st.expander("📐 Conseils pour une photo réussie"):
 """)
 
 # --- HISTORIQUE DE SESSION ---
+# Emplacement réservé même sans historique : sinon son apparition, au premier rapport,
+# décalait la suite de la page, que Streamlit recréait (caméra rouverte, onglet perdu,
+# rapport hors de l'écran).
+history_place = st.container()
 if st.session_state.history:
-    with st.expander(f"🕘 Historique de cette session ({len(st.session_state.history)})"):
+    with history_place, st.expander(f"🕘 Historique de cette session ({len(st.session_state.history)})"):
         for i, entry in enumerate(st.session_state.history):
             verdict = VERDICTS[price_verdict(entry["price"], entry["data"])]
             price_txt = fmt_fcfa(entry["price"]) if entry["price"] else "Sans prix"
@@ -268,185 +255,61 @@ if st.session_state.history:
             width="stretch",
         )
 
-# --- CAPTURE IMAGE ---
-pv = st.session_state.photo_version
+# --- PHOTOS ---
+def keep_shot(photo):
+    """Garde la photo prise et rouvre la caméra pour la suivante."""
+    st.session_state.shots.append(photo)
+    st.session_state.camera_version += 1
+
+def cached_photo(uploaded_file):
+    """Photo préparée (None si elle est illisible), sans la redécoder à chaque interaction."""
+    cache = st.session_state.photo_cache
+    if uploaded_file.file_id not in cache:
+        cache[uploaded_file.file_id] = load_photo(uploaded_file)
+    return cache[uploaded_file.file_id]
+
+# Par défaut, Streamlit prend la photo à la taille de l'aperçu (380 px de large sur un
+# téléphone) : trop peu pour que l'IA voie les rayures ou l'état du tissu.
+CAMERA_OPTIONS = {"resolution": "720p"} if "resolution" in inspect.signature(st.camera_input).parameters else {}
+
 tab_cam, tab_upload = st.tabs(["📸 Prendre Photo", "📂 Galerie"])
-img_files = []
-
 with tab_cam:
-    camera_img = st.camera_input("Cadrez le meuble", label_visibility="collapsed", key=f"camera_{pv}")
-    if camera_img:
-        img_files = [camera_img]
-    # Streamlit démarre toujours la caméra en mode "selfie" (avant) et n'expose pas
-    # de paramètre pour choisir la caméra arrière. On simule un clic (une seule fois
-    # par caméra affichée, dès qu'il apparaît) sur son bouton interne "changer de
-    # caméra" pour basculer automatiquement sur la caméra arrière, plus adaptée à un
-    # meuble. Le repère est posé sur l'élément caméra lui-même : quand elle est
-    # recréée en mode selfie ("Nouvelle analyse", rechargement de la page), le
-    # repère disparaît avec elle et la bascule est refaite.
-    inject_html(f"""
-        <script>
-        (function() {{
-            // photo_version {pv} : script relancé à chaque nouvelle caméra.
-            let attempts = 0;
-            const interval = setInterval(function() {{
-                attempts++;
-                const cam = window.parent.document.querySelector('[data-testid="stCameraInput"]');
-                if (cam && cam.dataset.gkRearCamera) {{
-                    clearInterval(interval);
-                    return;
-                }}
-                // Selon la version de Streamlit, l'identifiant est sur le bouton
-                // lui-même ou sur un div qui l'enveloppe (un clic sur le div est sans effet).
-                const target = cam && cam.querySelector('[data-testid="stCameraInputSwitchButton"]');
-                const btn = target && (target.tagName === 'BUTTON' ? target : target.querySelector('button'));
-                if (btn) {{
-                    cam.dataset.gkRearCamera = '1';
-                    btn.click();
-                    clearInterval(interval);
-                }} else if (attempts > 40) {{
-                    clearInterval(interval);
-                }}
-            }}, 250);
-        }})();
-        </script>
-    """)
-
+    camera_img = st.camera_input("Cadrez le meuble", label_visibility="collapsed",
+                                 key=f"camera_{st.session_state.camera_version}", **CAMERA_OPTIONS)
 with tab_upload:
     upload_imgs = st.file_uploader(
         f"Choisir une ou plusieurs images (max {MAX_PHOTOS} photos)",
         type=["jpg", "png", "jpeg", "webp"],
         accept_multiple_files=True,
         label_visibility="collapsed",
-        key=f"upload_{pv}"
+        key=f"upload_{st.session_state.photo_version}"
     )
-    if upload_imgs:
-        img_files = upload_imgs[:MAX_PHOTOS]
-        if len(upload_imgs) > MAX_PHOTOS:
-            st.caption(f"⚠️ Seules les {MAX_PHOTOS} premières photos seront analysées.")
-
-# Réduction des photos DANS LE NAVIGATEUR, avant l'envoi : une photo de galerie
-# pèse souvent 3 à 6 Mo, soit plus d'une minute et demie d'envoi pour 3 photos sur
-# une connexion mobile lente (et des envois qui échouent). On intercepte la
-# sélection des fichiers (JPEG, PNG, WebP de plus de 300 Ko), on réduit chaque photo
-# à AI_IMAGE_MAX_DIM (orientation EXIF appliquée), puis on transmet les versions
-# allégées au composant Streamlit. En cas de souci, la photo d'origine part telle
-# quelle. Non concernés (le décodage réduit côté serveur prend alors le relais) :
-# le glisser-déposer sur ordinateur, les navigateurs trop anciens et les versions de
-# Streamlit sans st.html avec JavaScript (repli iframe). Installé une fois par page.
-# Mini-photo de 2×1 px marquée « tournée d'un quart de tour » (EXIF orientation 6) :
-# un navigateur qui applique l'orientation l'affiche en 1×2 px.
-ORIENTATION_TEST_JPEG = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4QAiRXhpZgAATU0AKgAAAAgAAQESAAMAAAABAAYAAAAAAAD/2wBDAFA3PEY8MlBGQUZaVVBfeMiCeG5uePWvuZHI////////////////////////////////////////////////////2wBDAVVaWnhpeOuCguv/////////////////////////////////////////////////////////////////////////wAARCAABAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwC7RRRQB//Z"
-
-PHOTO_SHRINK_SCRIPT = rf"""
-<script>
-(function() {{
-    const win = window.parent;
-    if (win.__gkPhotoShrink) return;
-    win.__gkPhotoShrink = true;
-    // Navigateur trop ancien pour remplacer les fichiers d'un champ : on ne touche à rien.
-    try {{ new win.DataTransfer(); }} catch (e) {{ return; }}
-    const MAX_DIM = {AI_IMAGE_MAX_DIM}, MAX_FILES = {MAX_PHOTOS}, QUALITY = 0.85, MIN_BYTES = 300 * 1024;
-    const SHRINKABLE = /^image\/(jpeg|png|webp)$/;
-
-    // La photo réduite perd ses métadonnées : on ne réduit que si le navigateur
-    // redresse lui-même les photos selon l'EXIF (Chrome 81+, Safari 13.1+...).
-    // Sinon, les photos d'origine partent et le serveur les redresse.
-    let orientationOK = false;
-    const probe = new win.Image();
-    probe.onload = () => {{ orientationOK = probe.naturalWidth === 1 && probe.naturalHeight === 2; }};
-    probe.src = '{ORIENTATION_TEST_JPEG}';
-
-    async function shrink(file) {{
-        if (!SHRINKABLE.test(file.type) || file.size < MIN_BYTES) return file;
-        const url = win.URL.createObjectURL(file);
-        try {{
-            const img = new win.Image();
-            img.src = url;
-            await img.decode();
-            const scale = Math.min(1, MAX_DIM / Math.max(img.naturalWidth, img.naturalHeight));
-            const canvas = win.document.createElement('canvas');
-            canvas.width = Math.round(img.naturalWidth * scale);
-            canvas.height = Math.round(img.naturalHeight * scale);
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#ffffff';  // fond blanc : la transparence deviendrait noire en JPEG
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALITY));
-            if (!blob || blob.size >= file.size) return file;
-            const name = file.name.replace(/\.[^.]+$/, '') + '.jpg';
-            return new win.File([blob], name, {{ type: 'image/jpeg', lastModified: file.lastModified }});
-        }} catch (e) {{
-            return file;
-        }} finally {{
-            win.URL.revokeObjectURL(url);
-        }}
-    }}
-
-    function note(uploader, text) {{
-        const el = win.document.createElement('div');
-        el.className = 'gk-shrink-note';
-        el.textContent = text;
-        uploader.after(el);
-        return el;
-    }}
-
-    // Streamlit lit la sélection sur l'événement "change" ; "input" est bloqué aussi,
-    // par précaution, pour qu'une future version ne reçoive pas les photos d'origine.
-    async function onSelect(event) {{
-        const input = event.target;
-        if (!input || input.tagName !== 'INPUT' || input.type !== 'file') return;
-        const uploader = input.closest('[data-testid="stFileUploader"]');
-        if (!uploader || input.dataset.gkShrunk) return;  // nos propres événements
-        const files = Array.from(input.files || []);
-        if (!orientationOK || !files.some((f) => f.size >= MIN_BYTES && SHRINKABLE.test(f.type))) return;
-        event.stopImmediatePropagation();
-        if (event.type !== 'change') return;
-        const wait = note(uploader, '⏳ Préparation des photos…');
-        try {{
-            // L'app n'analyse que les premières photos : inutile de traiter et
-            // d'envoyer les autres sur une connexion lente.
-            const shrunk = [];
-            for (const f of files.slice(0, MAX_FILES)) shrunk.push(await shrink(f));  // une à la fois : mémoire du téléphone
-            const dt = new win.DataTransfer();
-            shrunk.forEach((f) => dt.items.add(f));
-            input.files = dt.files;
-            if (files.length > MAX_FILES) {{
-                const info = note(uploader, 'ℹ️ ' + MAX_FILES + ' photos maximum : seules les ' + MAX_FILES + ' premières sont gardées.');
-                setTimeout(() => info.remove(), 6000);
-            }}
-        }} catch (e) {{
-            // Imprévu : les photos d'origine sont transmises plutôt que perdues.
-        }} finally {{
-            wait.remove();
-            input.dataset.gkShrunk = '1';
-            input.dispatchEvent(new win.Event('input', {{ bubbles: true }}));
-            input.dispatchEvent(new win.Event('change', {{ bubbles: true }}));
-            delete input.dataset.gkShrunk;
-        }}
-    }}
-    win.addEventListener('input', onSelect, true);
-    win.addEventListener('change', onSelect, true);
-}})();
-</script>
-"""
-if HTML_SUPPORTS_JS:
-    inject_html(PHOTO_SHRINK_SCRIPT)
 
 # Décodage (mis en cache) dès l'ajout : une photo illisible est signalée tout de
 # suite au lieu de faire planter l'analyse.
-photos = []
-unreadable = []
-for f in img_files:
-    img = load_photo(f)
-    if img is None:
-        unreadable.append(f.name)
-    else:
-        photos.append(img)
-current_keys = {photo_key(f) for f in img_files}
-for key in list(st.session_state.photo_cache):
-    if key not in current_keys:
-        del st.session_state.photo_cache[key]
+img_files = [f for f in [camera_img, *(upload_imgs or [])] if f]
+loaded = [cached_photo(f) for f in img_files]
+st.session_state.photo_cache = {f.file_id: photo for f, photo in zip(img_files, loaded)}
+unreadable = [f.name for f, photo in zip(img_files, loaded) if photo is None]
+# La même photo choisie deux fois ne compte qu'une fois.
+chosen = {photo.key: photo for photo in [*st.session_state.shots, *loaded] if photo}
+photos = list(chosen.values())[:MAX_PHOTOS]
+
+with tab_cam:
+    if camera_img and loaded[0] and len(photos) < MAX_PHOTOS:
+        st.button("➕ Prendre une autre photo", width="stretch", on_click=keep_shot, args=(loaded[0],))
+    elif st.session_state.shots and not camera_img:
+        st.button(f"↩️ Retirer la photo {len(st.session_state.shots)}", width="stretch",
+                  on_click=st.session_state.shots.pop)
+if photos:
+    ready = "1 photo prête" if len(photos) == 1 else f"{len(photos)} photos prêtes"
+    st.markdown(
+        f'<div class="photo-strip"><b class="photo-count">✅ {ready}</b>'
+        f'{photo_tags([photo.thumb for photo in photos])}</div>',
+        unsafe_allow_html=True
+    )
+if len(chosen) > MAX_PHOTOS:
+    st.caption(f"⚠️ Seules les {MAX_PHOTOS} premières photos seront analysées.")
 if unreadable:
     st.markdown(
         '<div class="warning-banner">⚠️ Photo illisible ignorée : '
@@ -848,15 +711,15 @@ def launch_analysis():
     exécutions suivantes retrouvent l'analyse dans la session."""
     st.session_state.last_analysis = None
     st.session_state.pending = {
-        "future": in_background(run_analysis, [to_jpeg(img) for img in photos], price_input,
+        "future": in_background(run_analysis, [photo.jpeg for photo in photos], price_input,
                                 offer_details, api_key, journal()),
-        "previews": [image_to_data_uri(img) for img in photos],
+        "previews": [photo.preview for photo in photos],
         "form": st.session_state.form,
         "started": time.monotonic(),
     }
 
 # Rapport déjà obtenu avec ces photos et ces précisions, s'il y en a un.
-st.session_state.form = (tuple(photo_key(f) for f in img_files), offer_details)
+st.session_state.form = (tuple(photo.key for photo in photos), offer_details)
 same_offer = next((r for r in st.session_state.history if r["form"] == st.session_state.form), None)
 
 pending = st.session_state.pending
@@ -912,7 +775,7 @@ if st.session_state.last_analysis:
             <script>
                 // {uuid.uuid4().hex}
                 setTimeout(function() {{
-                    var el = window.parent.document.getElementById('result-top');
+                    var el = {APP_WINDOW}.document.getElementById('result-top');
                     if (el) {{ el.scrollIntoView({{behavior: 'smooth', block: 'start'}}); }}
                 }}, 150);
             </script>

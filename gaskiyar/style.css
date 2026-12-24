@@ -107,6 +107,14 @@ div[data-testid="stFileUploader"] button {
     border-radius: 8px !important;
 }
 
+/* Sur téléphone, le bouton prend toute la largeur : pas de glisser-déposer, et la taille
+   maximale ne compte pas (photos allégées avant l'envoi, voir page.js). */
+@media (max-width: 640px) {
+    [data-testid="stFileUploaderDropzoneInstructions"] { display: none; }
+    [data-testid="stFileUploaderDropzone"] > span,
+    [data-testid="stFileUploaderDropzone"] > span > button { width: 100%; }
+}
+
 /* Exceptions texte blanc */
 .stButton > button, .verdict-badge, div[data-testid="stCameraInput"] button,
 .hero-chip, .verdict-hero *, .btn-secondary {
@@ -619,7 +627,30 @@ a[href^="https://wa.me/"] * {
 }
 
 /* CAMÉRA */
-div[data-testid="stCameraInput"] button {
+/* Téléphone tenu droit : l'aperçu prévu par Streamlit (16/9) réduit l'image à une bande étroite.
+   Même hauteur pour l'image et son cadre, avant comme après la photo : rien ne bouge. */
+@media (max-width: 640px) and (orientation: portrait) {
+    [data-testid="stCameraInput"] > div:not([data-testid]),
+    [data-testid="stCameraInputWebcamComponent"] > div:not([data-testid]),
+    [data-testid="stCameraInputWebcamStyledBox"],
+    [data-testid="stCameraInput"] video,
+    [data-testid="stCameraInput"] img { height: 45vh !important; }
+}
+/* Bouton « changer de caméra », posé sur l'image */
+[data-testid="stCameraInputSwitchButton"] { opacity: 1; }
+[data-testid="stCameraInputSwitchButton"] button,
+button[data-testid="stCameraInputSwitchButton"] {
+    width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+    justify-content: center;
+    background: rgba(17, 24, 39, 0.55) !important;
+    border: none !important;
+    border-radius: 50% !important;
+    color: white !important;
+}
+button[data-testid="stCameraInputButton"] * { color: white !important; }
+button[data-testid="stCameraInputButton"] {
     background: linear-gradient(135deg, #dc4f0c, #b93e0c) !important;
     color: white !important;
     border-radius: 50px !important;
@@ -642,14 +673,57 @@ div[data-testid="stCameraInput"] button {
     border: 3px solid white;
 }
 .preview-single img {
-    width: 100%;
     max-width: 220px;
+    max-height: 200px;  /* photo en hauteur : le verdict doit rester à l'écran */
 }
-.preview-multi img {
+.preview-multi .photo {
     width: calc((100% - 16px) / 3);
     max-width: 160px;
+}
+.preview-multi img {
+    width: 100%;
     aspect-ratio: 3 / 4;
     object-fit: cover;
+}
+/* Numéro de chaque photo, s'il y en a plusieurs */
+.preview-wrap, .photo-strip { counter-reset: photo; }
+.photo {
+    position: relative;
+    line-height: 0;
+    counter-increment: photo;
+}
+.photo:not(:only-of-type)::after {
+    content: counter(photo);
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    min-width: 18px;
+    border-radius: 9px;
+    background: rgba(17, 24, 39, 0.75);
+    color: white;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+}
+
+/* PHOTOS CHOISIES (sous les onglets) */
+.photo-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.photo-count { margin-right: 4px; }
+.photo-strip img {
+    width: 52px;
+    height: 52px;
+    object-fit: cover;
+    border-radius: 10px;
+}
+.photo-strip .photo::after {
+    top: 3px;
+    left: 3px;
 }
 
 /* EMPTY STATE ANIMÉ */
