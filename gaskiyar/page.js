@@ -78,8 +78,9 @@ function gaskiyarPage(win, config) {
     const CAMERA = '[data-testid="stCameraInput"]';
     const SWAP = { user: 'environment', environment: 'user' };
     const media = win.navigator.mediaDevices;
-    // Caméra ouverte avant ce script, donc en mode selfie : voir switchFirstCamera.
-    let selfieCamera = doc.querySelector(CAMERA);
+    // Caméra ouverte avant ce script, donc en mode selfie : voir switchFirstCamera. Si le script
+    // est déjà passé, la caméra affichée est la bonne : la changer rouvrirait le mode selfie.
+    const selfieCamera = media && !media.gkRearCamera ? doc.querySelector(CAMERA) : null;
     if (media && media.getUserMedia && !media.gkRearCamera) {
         media.gkRearCamera = true;
         const getUserMedia = media.getUserMedia.bind(media);
