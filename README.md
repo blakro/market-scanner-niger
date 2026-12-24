@@ -99,7 +99,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Ils n'appellent ni Gemini ni Google Sheets.
+Ils n'appellent ni Gemini ni Google Sheets. GitHub les lance aussi à chaque pull request, sur Python 3.9, 3.11 et 3.13.
 
 ### Journal des analyses (optionnel)
 
