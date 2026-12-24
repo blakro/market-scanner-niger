@@ -14,13 +14,13 @@ from PIL import Image
 
 from gaskiyar.analyse import in_background, run_analysis
 from gaskiyar.gemini import ERROR_MESSAGES
-from gaskiyar.journal import Journal, is_configured
+from gaskiyar.journal import Journal, is_configured, price_cells
 from gaskiyar.photos import (
     AI_IMAGE_MAX_DIM, MAX_PHOTOS, image_to_data_uri, prepare_image_for_ai, to_jpeg,
 )
 from gaskiyar.rapport import (
-    NIAMEY_TIME, VERDICTS, build_summary, esc, fmt_fcfa, fmt_range, negotiation_plan, price_delta,
-    price_verdict, score_color,
+    NIAMEY_TIME, VERDICTS, advice_note, build_summary, esc, fmt_fcfa, fmt_range, negotiation_plan,
+    price_delta, price_verdict, score_color,
 )
 
 # --- CONFIGURATION ---
@@ -81,6 +81,7 @@ for name, default in {
     "pending": None,        # analyse en cours (voir launch_analysis)
     "last_analysis": None,  # résultat affiché
     "history": [],          # résultats réussis, du plus récent au plus ancien
+    "form": None,           # photos et précisions du formulaire (voir form plus bas)
     "relaunch": False, "scroll_to_result": False,
 }.items():
     st.session_state.setdefault(name, default)
@@ -95,22 +96,9 @@ def reset_analysis(keep_price=False):
         st.session_state.price_version += 1
     st.rerun()
 
-def finish_analysis():
-    """Si l'analyse en cours est terminée, son résultat devient le résultat affiché."""
-    pending = st.session_state.pending
-    if not (pending and pending["future"].done()):
-        return
-    # Le prix a pu être saisi pendant l'attente : le verdict tient compte du plus récent.
-    price = st.session_state.get(f"price_{st.session_state.price_version}") or 0
-    result = {**pending["future"].result(), "previews": pending["previews"], "price": price,
-              "time": datetime.now(NIAMEY_TIME).strftime("%H:%M")}
-    st.session_state.pending = None
+def show_result(result):
     st.session_state.last_analysis = result
     st.session_state.scroll_to_result = True
-    if result["status"] == "success":
-        st.session_state.history = [result, *st.session_state.history[:4]]
-
-finish_analysis()
 
 # --- SECRETS ET CLÉ API ---
 def read_secret(name, default=None):
@@ -142,12 +130,45 @@ def journal():
     secrets = read_secret("connections", {}).get("gsheets", {})
     return open_journal(dict(secrets)) if is_configured(secrets) else None
 
+def set_report_price(result, price):
+    """Change le prix du vendeur dans un rapport : le verdict, l'écart et la négociation en
+    sont déduits à l'affichage, sans nouvel appel à l'IA."""
+    result["price"] = price
+    # Le journal garde le premier prix annoncé par le vendeur, pas ceux de la négociation.
+    if price and not result["asked_price"]:
+        result["asked_price"] = price
+        if sheet := journal():
+            sheet.update(result["id"], price_cells(price, result["data"]))
+
+def on_report_price_change(result):
+    set_report_price(result, st.session_state[f"report_price_{result['id']}"] or 0)
+    # Même prix dans le formulaire, si c'est toujours celui de ce rapport : relancer
+    # l'analyse ne doit pas revenir à l'ancien.
+    if result["form"] == st.session_state.form:
+        st.session_state[f"price_{st.session_state.price_version}"] = result["price"] or None
+
+def finish_analysis():
+    """Si l'analyse en cours est terminée, affiche son résultat."""
+    pending = st.session_state.pending
+    if not (pending and pending["future"].done()):
+        return
+    st.session_state.pending = None
+    result = {**pending["future"].result(), "previews": pending["previews"], "form": pending["form"]}
+    if result["status"] == "success":
+        result.update(asked_price=result["ai_price"], time=datetime.now(NIAMEY_TIME).strftime("%H:%M"))
+        # Le prix a pu être saisi pendant l'attente : le verdict tient compte du plus récent.
+        set_report_price(result, st.session_state.get(f"price_{st.session_state.price_version}") or 0)
+        st.session_state.history = [result, *st.session_state.history[:4]]
+    show_result(result)
+
 def record_feedback(result, value):
     """Mémorise l'avis 👍/👎 du client et l'ajoute à la ligne de l'analyse dans le journal."""
     result["feedback"] = value
     if sheet := journal():
         sheet.update(result["id"], {"Avis_Client": "👍" if value == "up" else "👎"})
     st.rerun()
+
+finish_analysis()
 
 # --- UTILITAIRES ---
 def public_app_url():
@@ -232,12 +253,11 @@ if st.session_state.history:
                 )
             with col_h2:
                 if st.button("Revoir", key=f"hist_{i}", width="stretch"):
-                    st.session_state.last_analysis = entry
-                    st.session_state.scroll_to_result = True
+                    show_result(entry)
                     st.rerun()
         st.caption("Historique valable uniquement pour cette session de navigateur (non partagé, non sauvegardé).")
         history_text = "\n\n".join(
-            build_summary(e["data"], e["price"]) + f"\n({e['time']})"
+            build_summary(e["data"], e["price"], ai_price=e["ai_price"]) + f"\n({e['time']})"
             for e in st.session_state.history
         )
         st.download_button(
@@ -595,15 +615,27 @@ def render_result(result):
             delta = price_delta(price_for_render, data)
             if delta:
                 delta_html = f'<div class="price-delta {delta[0]}">{esc(delta[1])}</div>'
+                price_label = "✏️ Le vendeur change son prix ? Corrigez-le ici :"
             else:
                 delta_html = ('<div class="price-delta delta-neutral">💡 Indiquez le prix du vendeur '
                               'pour savoir si c\'est une bonne affaire</div>')
+                price_label = "✏️ Prix demandé par le vendeur, en FCFA :"
             grid_class = "price-compare" if price_for_render else "price-compare single"
-            st.markdown(
-                '<div class="tech-card"><div class="tech-header">💸 Comparateur Prix</div>'
-                f'<div class="{grid_class}">{boxes}</div>{delta_html}</div>',
-                unsafe_allow_html=True
-            )
+            with st.container(key="price_card"):
+                st.markdown(
+                    '<div class="tech-header">💸 Comparateur Prix</div>'
+                    f'<div class="{grid_class}">{boxes}</div>{delta_html}',
+                    unsafe_allow_html=True
+                )
+                price_key = f"report_price_{result['id']}"
+                # Le prix du rapport fait foi : Streamlit oublie la valeur d'un champ qui n'a
+                # pas été affiché entre-temps (ex : rapport retrouvé dans l'historique).
+                st.session_state[price_key] = price_for_render or None
+                st.number_input(
+                    price_label, min_value=0, step=5000, value=None, format="%d",
+                    placeholder="Ex : 75000", key=price_key,
+                    on_change=on_report_price_change, args=(result,),
+                )
 
         # === PLAN DE NÉGOCIATION ===
         if plan:
@@ -712,9 +744,11 @@ def render_result(result):
 
         # === CONSEIL FINAL ===
         if data["recommandation_finale"]:
+            note = advice_note(price_for_render, result["ai_price"])
+            note_html = f'<div class="advice-note">{note}</div>' if note else ""
             st.markdown(
                 '<div class="advice-card"><div class="advice-title">💡 Le Conseil du Gwani</div>'
-                f'<p>{esc(data["recommandation_finale"])}</p></div>',
+                f'<p>{esc(data["recommandation_finale"])}</p>{note_html}</div>',
                 unsafe_allow_html=True
             )
         st.markdown(
@@ -739,7 +773,7 @@ def render_result(result):
                         record_feedback(result, "down")
 
         # === ACTIONS : PARTAGER / NOUVELLE ANALYSE ===
-        summary = build_summary(data, price_for_render, public_app_url())
+        summary = build_summary(data, price_for_render, public_app_url(), result["ai_price"])
         st.markdown("<br>", unsafe_allow_html=True)
         # WhatsApp d'abord : c'est le moyen le plus courant de demander un avis à un proche.
         st.link_button(
@@ -817,8 +851,13 @@ def launch_analysis():
         "future": in_background(run_analysis, [to_jpeg(img) for img in photos], price_input,
                                 offer_details, api_key, journal()),
         "previews": [image_to_data_uri(img) for img in photos],
+        "form": st.session_state.form,
         "started": time.monotonic(),
     }
+
+# Rapport déjà obtenu avec ces photos et ces précisions, s'il y en a un.
+st.session_state.form = (tuple(photo_key(f) for f in img_files), offer_details)
+same_offer = next((r for r in st.session_state.history if r["form"] == st.session_state.form), None)
 
 pending = st.session_state.pending
 # Jamais grisé quand le formulaire est incomplet : sur mobile, le prix tapé n'est validé
@@ -830,9 +869,14 @@ if (clicked or st.session_state.pop("relaunch", False)) and not pending:
         # Aussi affiché si les photos choisies sont encore en préparation ou en cours d'envoi.
         st.toast("Ajoutez d'abord une photo (onglet 📸 ou 📂), ou patientez si vos photos "
                  "sont en cours d'envoi.", icon="📷")
+    elif same_offer and same_offer["price"] != price_input:
+        # Seul le prix a changé : le verdict se recalcule, inutile de refaire (et de payer)
+        # une analyse. Toucher de nouveau le bouton relance l'IA, pour un deuxième avis.
+        set_report_price(same_offer, price_input)
+        show_result(same_offer)
+        st.toast("Mêmes photos, nouveau prix : le verdict est recalculé.", icon="💸")
     elif not api_key:
-        st.session_state.last_analysis = {"status": "error", "error_kind": "no_key", "error_msg": ""}
-        st.session_state.scroll_to_result = True
+        show_result({"status": "error", "error_kind": "no_key", "error_msg": ""})
     else:
         launch_analysis()
         st.rerun()  # grise le bouton tout de suite

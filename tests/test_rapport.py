@@ -148,3 +148,14 @@ def test_resume_a_partager():
                     "Proposer 54 000 FCFA, ne pas dépasser 90 000 FCFA", "Négociez.", "https://exemple.app"):
         assert attendu in resume
     assert "Prix demandé" not in rapport.build_summary(analyse(), 0)
+
+
+def test_conseil_redige_pour_un_autre_prix():
+    data = analyse(recommandation_finale="Négociez ferme.")
+    assert rapport.advice_note(100_000, 100_000) == ""
+    assert rapport.advice_note(80_000, 100_000) == f"Conseil rédigé pour un prix de {rapport.fmt_fcfa(100_000)}."
+    assert rapport.advice_note(80_000, 0) == "Conseil rédigé sans connaître le prix du vendeur."
+    # Partagé seul sur WhatsApp, le conseil ne doit pas contredire le nouveau verdict.
+    assert "Négociez ferme." in rapport.build_summary(data, 100_000, ai_price=100_000)
+    assert "Négociez ferme." in rapport.build_summary(data, 80_000, ai_price=0)
+    assert "Négociez ferme." not in rapport.build_summary(data, 80_000, ai_price=100_000)

@@ -19,7 +19,8 @@ def run_analysis(photos, price, offer_details, api_key, journal=None):
     """Interroge l'IA, interprète sa réponse et l'inscrit au journal (s'il y en a un).
 
     Renvoie toujours un résultat affichable : « status » vaut success, not_furniture,
-    json_error ou error."""
+    json_error ou error. « ai_price » est le prix que connaissait l'IA en rédigeant son
+    conseil : le client peut ensuite le changer dans le rapport."""
     try:
         answer = extract_json(analyze_photos(photos, price, offer_details, api_key))
         if answer is None:
@@ -35,7 +36,7 @@ def run_analysis(photos, price, offer_details, api_key, journal=None):
     analysis_id = "GK-" + uuid.uuid4().hex[:10]
     if journal is not None:
         journal.add(analysis_row(analysis_id, data, price))
-    return {"status": "success", "id": analysis_id, "data": data}
+    return {"status": "success", "id": analysis_id, "data": data, "ai_price": price}
 
 
 def in_background(function, *args):

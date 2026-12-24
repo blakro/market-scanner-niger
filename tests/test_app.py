@@ -48,6 +48,18 @@ class Page:
         self.test.number_input[0].set_value(montant)
         return self.ouvrir()
 
+    def prix_du_rapport(self, montant):
+        champ, = [c for c in self.test.number_input if (c.key or "").startswith("report_price_")]
+        champ.set_value(montant)
+        return self.ouvrir()
+
+    def verdict(self):
+        """Titre de la bannière du rapport."""
+        return self.texte().split('<p class="v-title">')[1].split("</p>")[0]
+
+    def historique(self):
+        return [m.value.replace("\u00a0", " ") for m in self.test.markdown if "· Score" in m.value]
+
     def boutons(self):
         return [b.label for b in self.test.button]
 
@@ -123,6 +135,45 @@ def test_coupure_pendant_l_analyse(page, gemini, coupure):
     page.ouvrir()
     assert "Bonne affaire" in page.texte()
     assert len(gemini.analyses) == 1  # un seul appel payant
+
+
+def test_prix_modifie_dans_le_rapport(page, gemini):
+    page.galerie = [photo()]
+    page.ouvrir().prix(150_000).toucher("Lancer l'analyse")
+    assert page.verdict() == "Trop cher"
+    assert "Conseil rédigé" not in page.texte()
+    page.prix_du_rapport(80_000)  # le vendeur baisse son prix
+    assert page.verdict() == "Prix correct"
+    assert [("Prix correct" in ligne, "80 000" in ligne) for ligne in page.historique()] == [(True, True)]
+    assert "Conseil rédigé pour un prix de 150 000 FCFA." in page.texte().replace("\u00a0", " ")
+    assert page.test.number_input[0].value == 80_000  # le formulaire aussi
+    page.prix_du_rapport(None)
+    assert page.verdict() == "Valeur estimée"
+    assert len(gemini.analyses) == 1
+
+
+def test_nouveau_prix_dans_le_formulaire(page, gemini):
+    page.galerie = [photo()]
+    page.ouvrir().toucher("Lancer l'analyse")
+    assert page.verdict() == "Valeur estimée"
+    page.prix(50_000).toucher("Lancer l'analyse")
+    assert page.verdict() == "Bonne affaire"
+    assert "Conseil rédigé sans connaître le prix du vendeur." in page.texte()
+    assert len(gemini.analyses) == 1  # seul le prix a changé : pas de nouvel appel payant
+    page.toucher("Lancer l'analyse")  # rien n'a changé : le client veut un deuxième avis
+    assert len(gemini.analyses) == 2
+    page.galerie = [photo(couleur="gray")]
+    page.ouvrir().toucher("Lancer l'analyse")  # autre photo
+    assert len(gemini.analyses) == 3
+
+
+def test_prix_retrouve_dans_l_historique(page, gemini):
+    page.galerie = [photo()]
+    page.ouvrir().prix(150_000).toucher("Lancer l'analyse").prix_du_rapport(80_000)
+    page.toucher("Nouvelle analyse").ouvrir()
+    page.toucher("Revoir").ouvrir()
+    assert page.verdict() == "Prix correct"
+    assert [c.value for c in page.test.number_input] == [None, 80_000]
 
 
 def test_photo_refusee(page, gemini):

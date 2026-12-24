@@ -234,8 +234,19 @@ def price_delta(price, data):
                          f"(+{pct:.0f} %)")
 
 
-def build_summary(data, price, app_url=None):
-    """Résumé texte du rapport, prêt à envoyer (WhatsApp, SMS...)."""
+def advice_note(price, ai_price):
+    """Précision à afficher sous le conseil de l'IA quand il a été rédigé pour un autre prix
+    que celui du rapport (le vendeur a baissé le sien, ou le client l'a ajouté après)."""
+    if price == ai_price:
+        return ""
+    if ai_price:
+        return f"Conseil rédigé pour un prix de {fmt_fcfa(ai_price)}."
+    return "Conseil rédigé sans connaître le prix du vendeur."
+
+
+def build_summary(data, price, app_url=None, ai_price=None):
+    """Résumé texte du rapport, prêt à envoyer (WhatsApp, SMS...). Le conseil de l'IA n'y
+    figure pas s'il a été rédigé pour un autre prix : il pourrait contredire le verdict."""
     verdict = VERDICTS[price_verdict(price, data)]
     lines = [f"🛋️ Gaskiyar Kaya — {data['titre']}",
              f"{verdict['icon']} Verdict : {verdict['label']}"]
@@ -247,7 +258,7 @@ def build_summary(data, price, app_url=None):
     if plan:
         lines.append(f"🤝 Proposer {fmt_fcfa(plan['offre'])}, ne pas dépasser {fmt_fcfa(plan['plafond'])}")
     lines.append(f"État général : {data['scores']['global']} %")
-    if data.get("recommandation_finale"):
+    if data.get("recommandation_finale") and (not ai_price or ai_price == price):
         lines.append(f"💡 {data['recommandation_finale']}")
     if app_url:
         lines.append(f"\nAnalysé avec Gaskiyar Kaya : {app_url}")

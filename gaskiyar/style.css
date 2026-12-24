@@ -561,8 +561,9 @@ a[href^="https://wa.me/"] * {
     font-size: 1.02em;
 }
 
-/* CARTE FEEDBACK (conteneur Streamlit nommé "feedback_card") */
-.st-key-feedback_card {
+/* CARTES AVEC UN CHAMP OU DES BOUTONS (conteneurs Streamlit nommés "price_card" et
+   "feedback_card") : même aspect que .tech-card */
+.st-key-price_card, .st-key-feedback_card {
     background: white;
     padding: 20px;
     border-radius: 16px;
@@ -570,6 +571,7 @@ a[href^="https://wa.me/"] * {
     border: 1px solid #f3f4f6;
     margin-bottom: 8px;
 }
+.st-key-price_card .stNumberInput { margin-top: 14px; }
 .feedback-thanks {
     color: #4b5563 !important;
     font-weight: 600;
@@ -770,6 +772,11 @@ div[data-testid="stCameraInput"] button {
     font-weight: 600;
     line-height: 1.5;
 }
+.advice-note {
+    color: #047857 !important;
+    font-size: 0.82em;
+    margin-top: 8px;
+}
 
 /* MOBILE */
 @media only screen and (max-width: 600px) {
@@ -906,10 +913,11 @@ div[data-testid="stCameraInput"] button {
     }
     .advice-card .advice-title { color: #6ee7b7 !important; }
     .advice-card p { color: #d1fae5 !important; }
+    .advice-note { color: #6ee7b7 !important; }
     .error-card { background: #3b0d0d; border-color: #7f1d1d; }
     .error-title { color: #fca5a5 !important; }
     .error-text { color: #fecaca !important; }
-    .st-key-feedback_card {
+    .st-key-price_card, .st-key-feedback_card {
         background: #1e293b;
         border-color: #334155;
         box-shadow: 0 4px 20px rgba(0,0,0,0.3);

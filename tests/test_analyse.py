@@ -18,6 +18,7 @@ def test_resultat_et_ligne_du_journal(gemini):
     assert resultat["status"] == "success" and resultat["data"]["titre"] == RAPPORT["titre"]
     ligne, = journal
     assert ligne["ID_Analyse"] == resultat["id"]
+    assert resultat["ai_price"] == 100_000
     assert (ligne["Prix_FCFA"], ligne["Verdict_IA"], ligne["Score_Global"]) == (100_000, "Cher", 68)
 
 
