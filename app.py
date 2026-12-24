@@ -318,7 +318,6 @@ if unreadable:
     )
 
 # --- PRIX ---
-st.markdown("<br>", unsafe_allow_html=True)
 st.markdown(
     '<span style="font-weight:700;">💰 Prix annoncé par le vendeur (FCFA)</span> '
     '<span class="optional-tag">facultatif</span>',
@@ -338,11 +337,7 @@ price_input = st.number_input(
     key=f"price_{st.session_state.price_version}"
 ) or 0
 if price_input > 0:
-    st.markdown(
-        f'<div style="text-align:right; font-size:0.85em; color:#6b7280; margin-top:-8px;">'
-        f'Soit <b style="color:#c2410c;">{fmt_fcfa(price_input)}</b></div>',
-        unsafe_allow_html=True
-    )
+    st.markdown(f'<div class="price-echo">Soit <b>{fmt_fcfa(price_input)}</b></div>', unsafe_allow_html=True)
     if price_input < 500:
         st.caption("⚠️ Ce prix semble très bas, vérifiez qu'il est bien exprimé en FCFA.")
     elif price_input > 3_000_000:
@@ -369,7 +364,6 @@ offer_details = " ".join(st.text_input(
 # --- MESSAGE D'AIDE ---
 # Seule la photo est indispensable : sans prix, l'IA estime la valeur du meuble
 # (utile avant de demander le prix au vendeur, ou pour vendre son propre meuble).
-st.markdown("<br>", unsafe_allow_html=True)
 if not photos:
     st.markdown(
         '<div class="empty-state">'
@@ -637,7 +631,6 @@ def render_result(result):
 
         # === ACTIONS : PARTAGER / NOUVELLE ANALYSE ===
         summary = build_summary(data, price_for_render, public_app_url(), result["ai_price"])
-        st.markdown("<br>", unsafe_allow_html=True)
         # WhatsApp d'abord : c'est le moyen le plus courant de demander un avis à un proche.
         st.link_button(
             "💬 Envoyer sur WhatsApp",
@@ -687,7 +680,6 @@ def render_result(result):
         return
 
     # Statuts sans rapport détaillé : on garde ce que l'utilisateur a déjà saisi.
-    st.markdown("<br>", unsafe_allow_html=True)
     if status == "not_furniture":
         # Mauvaise photo : on vide seulement la photo, le prix reste rempli.
         if st.button("📷 Changer de photo", width="stretch", type="primary", key="change_photo"):

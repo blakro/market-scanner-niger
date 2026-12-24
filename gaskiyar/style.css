@@ -1,15 +1,15 @@
-/* Importation Police Exo 2 */
-@import url('https://fonts.googleapis.com/css2?family=Exo+2:wght@300;400;600;700;800;900&display=swap');
-
 :root {
     --track-color: #f3f4f6;
     --circle-inner-bg: white;
 }
 
-/* 1. POLICE GLOBALE */
-html, body, [class*="css"] {
-    font-family: 'Exo 2', sans-serif;
+/* 1. MARGES DE LA PAGE (Streamlit laisse 96 px vides en haut, sous sa barre d'outils masquée) */
+[data-testid="stMainBlockContainer"] { padding: 1rem 1rem 6rem !important; }
+@media (max-width: 640px) {
+    [data-testid="stMainBlockContainer"] { padding-top: 0 !important; }
 }
+/* Streamlit retire 1rem sous chaque bloc de texte : nos blocs le rétablissent */
+.hero-wrap, .info-chip, .photo-strip { margin-bottom: 1rem; }
 
 /* 2. COULEURS TEXTE GLOBALES */
 h1, h2, h3, h4, h5, h6, p, span, div, label, li, td, th {
@@ -32,16 +32,18 @@ h1, h2, h3, h4, h5, h6, p, span, div, label, li, td, th {
     border-color: #ea580c !important;
     box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.15) !important;
 }
-.stNumberInput button {
+/* Zone des boutons ⊗ − + : claire dans les deux modes, comme le champ. Streamlit la fonce en
+   mode sombre, avec des icônes en blanc translucide. */
+[data-testid="stNumberInputContainer"],
+[data-testid="stNumberInputContainer"] div,
+[data-testid="stNumberInputContainer"] button {
     background-color: #f3f4f6 !important;
     color: #1f2937 !important;
 }
-.stNumberInput button:disabled {
-    color: #9ca3af !important;
-}
-/* En mode sombre, Streamlit colore ces icônes en blanc translucide :
-   invisibles sur le fond clair imposé ci-dessus. */
-.stNumberInput button svg {
+[data-testid="stNumberInputContainer"] { border-color: #d1d5db !important; }
+[data-testid="stNumberInputContainer"]:focus-within { border-color: #ea580c !important; }
+[data-testid="stNumberInputContainer"] button:disabled { color: #9ca3af !important; }
+[data-testid="stNumberInputContainer"] svg {
     fill: currentColor !important;
     color: currentColor !important;
 }
@@ -61,7 +63,7 @@ h1, h2, h3, h4, h5, h6, p, span, div, label, li, td, th {
 }
 
 /* 4. ONGLETS */
-.stTabs [data-baseweb="tab-list"] {
+.stTabs [role="tablist"] {
     background-color: white;
     border-radius: 12px;
     padding: 5px;
@@ -69,29 +71,41 @@ h1, h2, h3, h4, h5, h6, p, span, div, label, li, td, th {
     border: 1px solid #e5e7eb;
     gap: 4px;
 }
-.stTabs [data-baseweb="tab"] {
+.stTabs [role="tab"] {
+    flex: 1;
+    justify-content: center;
     height: 3rem;
     border-radius: 8px;
-    font-weight: 600;
-    color: #6b7280 !important;
     background-color: transparent !important;
-    transition: all 0.2s;
+    transition: background-color 0.2s;
 }
-.stTabs [data-baseweb="tab"]:hover {
-    background-color: #fafafa !important;
+.stTabs [role="tab"] p {
+    color: #4b5563 !important;
+    font-weight: 600;
 }
-.stTabs [aria-selected="true"] {
-    background-color: #fff7ed !important;
-    color: #ea580c !important;
-}
+.stTabs [role="tab"]:hover { background-color: #fafafa !important; }
+.stTabs [role="tab"][aria-selected="true"] { background-color: #fff7ed !important; }
+.stTabs [role="tab"][aria-selected="true"] p { color: #c2410c !important; }
+/* Traits de Streamlit sous les onglets : inutiles, l'onglet choisi est déjà coloré */
+.stTabs [role="tablist"]::after,
+.stTabs .react-aria-SelectionIndicator,
+.stTabs [data-baseweb="tab-highlight"],
+.stTabs [data-baseweb="tab-border"] { display: none !important; }
 
 /* 5. UPLOAD ZONE */
 div[data-testid="stFileUploader"] {
     background-color: #f9fafb;
     border: 1.5px dashed #d1d5db;
     border-radius: 12px;
-    padding: 20px;
+    padding: 14px;
     transition: border-color 0.2s, background-color 0.2s;
+}
+/* Cadre gris de Streamlit, à l'intérieur du nôtre */
+[data-testid="stFileUploaderDropzone"] {
+    background: transparent !important;
+    border: none !important;
+    padding: 0 !important;
+    min-height: 0 !important;
 }
 div[data-testid="stFileUploader"]:hover {
     border-color: #ea580c;
@@ -116,11 +130,10 @@ div[data-testid="stFileUploader"] button {
 }
 
 /* Exceptions texte blanc */
-.stButton > button, .verdict-badge, div[data-testid="stCameraInput"] button,
-.hero-chip, .verdict-hero *, .btn-secondary {
+.stButton > button, .hero-chip, .verdict-hero * {
     color: white !important;
 }
-.stCaption, div[data-testid="stCaptionContainer"] p {
+div[data-testid="stCaptionContainer"] p {
     color: #6b7280 !important;
 }
 
@@ -131,15 +144,12 @@ div[data-testid="stFileUploader"] button {
     background-size: 20px 20px;
 }
 
-#MainMenu {visibility: hidden;}
-footer {visibility: hidden;}
-header {visibility: hidden;}
+#MainMenu, header { visibility: hidden; }
 
 /* HERO HEADER */
-.hero-wrap {
-    text-align: center;
-    padding: 10px 0 18px 0;
-}
+.hero-wrap { text-align: center; }
+/* Icône « lien vers ce titre », invisible mais qui décalait le titre */
+.hero-title [data-testid="stHeaderActionElements"] { display: none; }
 .hero-chip {
     display: inline-block;
     background: linear-gradient(90deg, #ea580c, #f59e0b);
@@ -149,13 +159,14 @@ header {visibility: hidden;}
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 1.2px;
-    margin-bottom: 10px;
+    margin-bottom: 6px;
     box-shadow: 0 2px 8px rgba(234, 88, 12, 0.25);
 }
 .hero-title {
     font-weight: 900 !important;
     font-size: 2rem !important;
     margin: 0 !important;
+    padding: 0 !important;
     background: linear-gradient(135deg, #1f2937, #ea580c);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -166,7 +177,7 @@ header {visibility: hidden;}
 .hero-subtitle {
     color: #6b7280 !important;
     font-weight: 500;
-    margin-top: 4px;
+    margin: 4px 0 0 !important;
     font-size: 0.95em;
 }
 
@@ -463,23 +474,14 @@ ul.tip-list li:last-child { border-bottom: none; }
     border-collapse: collapse;
     font-size: 0.9em;
 }
+/* Streamlit encadre chaque case : un simple trait entre les lignes suffit */
+.styled-table, .styled-table tr, .styled-table td { border: none !important; }
+.styled-table tr + tr { border-top: 1px solid #f3f4f6 !important; }
 .styled-table td {
     padding: 10px 0;
-    border-bottom: 1px solid #f3f4f6;
     color: #1f2937 !important;
 }
 .styled-table small.compo-state { color: #c2410c !important; }
-
-/* BADGES */
-.verdict-badge {
-    padding: 6px 12px;
-    border-radius: 100px;
-    font-weight: 700;
-    font-size: 0.85em;
-}
-.bg-green { background-color: #10b981; }
-.bg-orange { background-color: #f59e0b; }
-.bg-red { background-color: #ef4444; }
 
 /* BOUTONS */
 .stButton > button {
@@ -524,7 +526,6 @@ ul.tip-list li:last-child { border-bottom: none; }
 }
 
 /* BOUTON SECONDAIRE (Reset) */
-.stButton.secondary-btn > button,
 button[kind="secondary"] {
     background: white !important;
     color: #ea580c !important;
@@ -637,7 +638,10 @@ a[href^="https://wa.me/"] * {
     [data-testid="stCameraInput"] img { height: 45vh !important; }
 }
 /* Bouton « changer de caméra », posé sur l'image */
-[data-testid="stCameraInputSwitchButton"] { opacity: 1; }
+[data-testid="stCameraInputSwitchButton"] {
+    opacity: 1;
+    mix-blend-mode: normal;
+}
 [data-testid="stCameraInputSwitchButton"] button,
 button[data-testid="stCameraInputSwitchButton"] {
     width: 44px !important;
@@ -729,11 +733,11 @@ button[data-testid="stCameraInputButton"] {
 /* EMPTY STATE ANIMÉ */
 .empty-state {
     text-align: center;
-    padding: 34px 20px;
+    padding: 12px 20px;
     color: #9ca3af;
 }
 .empty-state .bounce {
-    font-size: 3.2em;
+    font-size: 2.2em;
     display: inline-block;
     animation: bounce 2.2s ease-in-out infinite;
 }
@@ -764,7 +768,6 @@ button[data-testid="stCameraInputButton"] {
     padding: 10px 12px;
     font-size: 0.82em;
     font-weight: 500;
-    margin-bottom: 14px;
 }
 .info-chip b { color: #1e3a8a !important; }
 
@@ -811,6 +814,13 @@ button[data-testid="stCameraInputButton"] {
     font-weight: 600;
     padding: 6px 2px 0;
 }
+/* RAPPEL DU PRIX SAISI, avec les espaces entre les milliers */
+.price-echo {
+    text-align: right;
+    font-size: 0.85em;
+    margin-top: -8px;
+}
+.price-echo b { color: #c2410c !important; }
 /* MENTION "FACULTATIF" À CÔTÉ DU PRIX */
 .optional-tag {
     font-size: 0.72em;
@@ -854,24 +864,11 @@ button[data-testid="stCameraInputButton"] {
 
 /* MOBILE */
 @media only screen and (max-width: 600px) {
-    .main .block-container {
-        padding-top: 1.5rem !important;
-        padding-left: 1rem !important;
-        padding-right: 1rem !important;
-        padding-bottom: 120px !important;
-    }
     .hero-title { font-size: 1.55rem !important; }
     .score-circle { width: 110px; height: 110px; }
     .score-circle::before { width: 90px; height: 90px; }
     .score-value { font-size: 1.6em; }
     .price-compare { grid-template-columns: 1fr; }
-}
-
-/* DESKTOP : un peu plus de largeur pour respirer sur grand écran */
-@media only screen and (min-width: 1024px) {
-    .main .block-container {
-        max-width: 900px !important;
-    }
 }
 
 /* SKELETON LOADER (pendant l'analyse) */
@@ -914,7 +911,8 @@ button[data-testid="stCameraInputButton"] {
     .price-box.highlight { background: #3a2a1a; border-color: #ea580c; }
     .price-box .pb-value { color: #e5e7eb !important; }
     .price-box .pb-label { color: #94a3b8 !important; }
-    .styled-table td { border-bottom-color: #334155; color: #e5e7eb !important; }
+    .styled-table tr + tr { border-top-color: #334155 !important; }
+    .styled-table td { color: #e5e7eb !important; }
     .scenario-title { color: #cbd5e1 !important; }
     .scenario-cost { color: #94a3b8 !important; }
     .gauge-bg { background: #334155; }
@@ -927,12 +925,18 @@ button[data-testid="stCameraInputButton"] {
         background: linear-gradient(90deg, #1e293b 25%, #273449 50%, #1e293b 75%);
         background-size: 200% 100%;
     }
-    .stTabs [data-baseweb="tab-list"] {
+    /* Le dégradé du mode jour part d'un gris presque noir */
+    .hero-title { background-image: linear-gradient(135deg, #f9fafb, #fb923c); }
+    .hero-subtitle, .score-label { color: #94a3b8 !important; }
+    .price-echo b { color: #fb923c !important; }
+    .stTabs [role="tablist"] {
         background-color: #1e293b;
         border-color: #334155;
     }
-    .stTabs [data-baseweb="tab"]:hover { background-color: #273449 !important; }
-    .stTabs [aria-selected="true"] { background-color: #3a2412 !important; }
+    .stTabs [role="tab"] p { color: #cbd5e1 !important; }
+    .stTabs [role="tab"]:hover { background-color: #273449 !important; }
+    .stTabs [role="tab"][aria-selected="true"] { background-color: #3a2412 !important; }
+    .stTabs [role="tab"][aria-selected="true"] p { color: #fdba74 !important; }
     div[data-testid="stFileUploader"] {
         background-color: #1e293b;
         border-color: #334155;
@@ -948,6 +952,8 @@ button[data-testid="stCameraInputButton"] {
         color: #cfe2ff !important;
     }
     .info-chip b { color: #cfe2ff !important; }
+    .stButton > button:disabled { background: #334155 !important; }
+    .stButton > button:disabled * { color: #94a3b8 !important; }
     button[kind="secondary"] {
         background: #1e293b !important;
     }
@@ -964,7 +970,7 @@ button[data-testid="stCameraInputButton"] {
         color: #f59e0b !important;
         border-color: #f59e0b !important;
     }
-    .streamlit-expanderHeader, div[data-testid="stExpander"] {
+    div[data-testid="stExpander"] {
         background-color: #1e293b !important;
         border-color: #334155 !important;
     }
