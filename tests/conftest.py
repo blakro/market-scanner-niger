@@ -10,5 +10,6 @@ def gemini(monkeypatch):
     faux = FauxGemini().demarrer()
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", faux.url)
     monkeypatch.setattr(module_gemini, "_models_cache", {})
+    monkeypatch.setattr(module_gemini, "_demoted_until", {})
     yield faux
     faux.arreter()

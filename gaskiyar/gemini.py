@@ -3,6 +3,7 @@
 Aucun appel à Streamlit ici : l'analyse tourne dans un fil d'exécution séparé, où
 st.session_state n'est pas utilisable."""
 
+import queue
 import re
 import threading
 import time
@@ -12,18 +13,21 @@ from google.genai import types
 
 from gaskiyar.photos import MAX_PHOTOS
 
-# L'alias gemini-flash-latest (FALLBACK_MODEL) n'existe que dans l'API v1beta, alors que
-# google-genai utilise v1 par défaut depuis sa version 3 : ne pas retirer cette option.
+# Les alias de FALLBACK_MODELS n'existent que dans l'API v1beta, alors que google-genai
+# utilise v1 par défaut depuis sa version 3 : ne pas retirer cette option.
 API_VERSION = "v1beta"
-# Alias maintenu par Google vers le dernier modèle Flash (si la liste est inaccessible).
-FALLBACK_MODEL = "models/gemini-flash-latest"
-# Délai max de chaque appel à l'IA (analyse de 1 à MAX_PHOTOS photos) avant d'afficher un
-# message clair.
-AI_TIMEOUT_SECONDS = 120
-# Nombre max de modèles essayés pour une analyse (le meilleur, puis les secours), et temps
-# au-delà duquel on n'en essaie plus d'autre : le client attend déjà depuis longtemps.
+# Alias maintenus par Google vers ses derniers modèles rapides (si la liste est inaccessible).
+FALLBACK_MODELS = ("models/gemini-flash-latest", "models/gemini-flash-lite-latest")
+# Délai max de chaque appel à l'IA avant d'afficher un message clair.
+AI_TIMEOUT_SECONDS = 90
+# Nombre max de modèles essayés pour une analyse (le meilleur, puis les secours).
 MAX_ATTEMPTS = 3
-RETRY_WINDOW_SECONDS = 60
+# Un modèle disponible répond en 3 à 10 secondes ; surchargé, il refuse ou fait attendre plus
+# d'une minute (mesuré en décembre 2026). Passé ce délai, on interroge aussi le suivant.
+SLOW_SECONDS = 12
+# Un modèle qui a tardé ou échoué passe après les autres pendant ce temps : le client qui
+# compare plusieurs meubles n'attend pas à chaque fois.
+DEMOTION_SECONDS = 10 * 60
 # La liste des modèles de Google change rarement : inutile de la redemander (aller-retour
 # réseau) pour chaque visiteur.
 MODELS_CACHE_SECONDS = 6 * 3600
@@ -94,9 +98,9 @@ def classify_error(error):
 # generateContent mais ne savent pas analyser une photo et répondre en JSON.
 UNSUITABLE_MODEL_HINTS = ("tts", "image", "live", "audio", "embedding", "aqa", "robotics",
                           "computer-use", "customtools", "transcribe", "banana", "omni")
-# Familles de modèles, de la préférée à la dernière. Depuis Gemini 4, les noms ne disent
-# plus « flash » ou « pro » : Hydrogen et Helium sont les modèles rapides ; les autres
-# (Neon, Carbon, Argon...) sont plus puissants et plus chers.
+# Familles de modèles. Depuis Gemini 4, les noms ne disent plus « flash » ou « pro » : Hydrogen
+# succède à Flash et Helium à Flash-Lite ; les autres (Neon, Carbon, Argon...) sont plus
+# puissants et plus chers.
 FLASH, HYDROGEN, LITE, PRO, OTHER = range(5)
 
 
@@ -112,13 +116,15 @@ def model_family(name):
 
 
 def rank_models(model_names):
-    """Modèles capables de faire l'analyse, du meilleur choix au dernier recours : par
-    famille (Flash d'abord), stables avant préversions, version la plus récente d'abord."""
+    """Modèles capables de faire l'analyse, du meilleur choix au dernier recours : par famille
+    (Flash et Hydrogen d'abord), stables avant préversions, version la plus récente d'abord."""
     def rank(name):
         low = name.lower()
+        family = model_family(name)
         version = re.search(r"gemini-(\d+(?:\.\d+)?)", low)
         unstable = any(tag in low for tag in ("preview", "exp", "thinking"))
-        return (model_family(name), unstable, -float(version.group(1)) if version else 0.0)
+        return (FLASH if family == HYDROGEN else family, unstable,
+                -float(version.group(1)) if version else 0.0)
 
     candidates = [n for n in model_names if n.split("/")[-1].startswith("gemini-")
                   and not any(hint in n.lower() for hint in UNSUITABLE_MODEL_HINTS)]
@@ -128,12 +134,33 @@ def rank_models(model_names):
 def models_to_try(model_names):
     """Le meilleur modèle, puis les modèles de secours (MAX_ATTEMPTS en tout).
 
-    Google compte les quotas et les surcharges par modèle : quand le premier refuse, un
-    autre répond souvent tout de suite. Les secours restent dans les familles rapides,
-    pour qu'une surcharge ne bascule jamais l'application sur un modèle bien plus cher."""
-    ranked = rank_models(model_names) or list(model_names)[:1] or [FALLBACK_MODEL]
-    backups = [n for n in ranked[1:] if model_family(n) <= LITE and not n.endswith("-latest")]
-    return (ranked[:1] + backups)[:MAX_ATTEMPTS]
+    D'abord un modèle léger : quand Google est surchargé, il répond en 7 à 14 secondes, contre
+    plus d'une minute pour les Flash. Ensuite les autres familles rapides, car les modèles d'une
+    même famille sont souvent surchargés ensemble. Jamais de modèle bien plus cher."""
+    ranked = rank_models(model_names)
+    if not ranked:
+        return list(FALLBACK_MODELS)
+    known = {model_family(ranked[0])}
+    other_families, others = [], []
+    for name in ranked[1:]:
+        family = model_family(name)
+        if family > LITE or name.endswith("-latest"):  # -latest : autre nom d'un modèle déjà listé
+            continue
+        (others if family in known else other_families).append(name)
+        known.add(family)
+    other_families.sort(key=lambda name: model_family(name) != LITE)
+    return (ranked[:1] + other_families + others)[:MAX_ATTEMPTS]
+
+
+_demoted_until = {}  # modèle -> heure jusqu'à laquelle il passe après les autres
+
+
+def demote(model):
+    _demoted_until[model] = time.monotonic() + DEMOTION_SECONDS
+
+
+def is_demoted(model):
+    return time.monotonic() < _demoted_until.get(model, 0)
 
 
 _models_cache = {}  # clé API -> (date d'expiration, noms des modèles)
@@ -147,8 +174,9 @@ def available_models(client, api_key):
         expires, names = _models_cache.get(api_key, (0, []))
     if time.monotonic() < expires:
         return names
+    config = {"page_size": 200, "http_options": {"timeout": SLOW_SECONDS * 1000}}
     try:
-        names = [m.name for m in client.models.list(config={"page_size": 200})
+        names = [m.name for m in client.models.list(config=config)
                  if "generateContent" in (m.supported_actions or [])]
     except Exception as e:
         if classify_error(e) == "api_key":
@@ -233,7 +261,7 @@ def build_prompt(price, offer_details=""):
             {{"titre": "Négocier", "icone": "🤝", "cout": "0", "resultat": "Top"}}
         ],
         "arguments_negociation": [
-            "Défaut visible à montrer au vendeur pour faire baisser le prix"
+            "Argument à donner au vendeur pour faire baisser le prix"
         ],
         "points_a_verifier": [
             "Vérification rapide à faire sur place avant de payer"
@@ -253,8 +281,9 @@ def build_prompt(price, offer_details=""):
       de demander au vendeur s'il est inclus dans le prix.
     - verdict_prix compare le prix demandé à ta fourchette : "Affaire" s'il est en dessous,
       "Correct" s'il est dedans, "Cher" s'il est au-dessus (vide si aucun prix n'est donné).
-    - arguments_negociation : 2 ou 3 arguments courts et concrets, tirés des défauts visibles
-      sur les photos (liste vide si le meuble n'a pas de défaut visible).
+    - arguments_negociation : 2 ou 3 arguments courts et concrets. D'abord les défauts visibles
+      sur les photos ; à défaut, ce qui limite vraiment la valeur du meuble (tissu clair
+      salissant, pièce vendue seule, entretien à prévoir...). N'invente jamais un défaut.
     - points_a_verifier : 2 à 4 vérifications rapides adaptées à ce meuble (5 au plus pour un
       ensemble), impossibles à voir sur photo (tiroirs, portes, pieds, termites, odeurs, ressorts,
       mousse...).
@@ -282,32 +311,61 @@ def ask_model(client, model, contents, json_mode=True):
     return response.text
 
 
+def first_answer(ask, models):
+    """Première réponse obtenue ; ask(modèle) fait un appel, dans son propre fil d'exécution.
+
+    Si un modèle tarde ou échoue, on interroge aussi le suivant, sans abandonner celui qui n'a
+    pas encore répondu. On paie donc parfois plusieurs appels (MAX_ATTEMPTS au pire), mais le
+    client n'attend plus un modèle surchargé."""
+    results = queue.SimpleQueue()
+    waiting, running = list(models), set()
+
+    def attempt(model):
+        try:
+            results.put((model, ask(model), None))
+        except Exception as e:
+            results.put((model, None, e))
+
+    while waiting or running:
+        if waiting:
+            model = waiting.pop(0)
+            running.add(model)
+            threading.Thread(target=attempt, args=(model,), daemon=True, name="gk-modele").start()
+        try:
+            model, answer, error = results.get(timeout=SLOW_SECONDS if waiting else None)
+        except queue.Empty:
+            for model in running:
+                demote(model)
+            continue
+        if error is None:
+            return answer
+        running.remove(model)
+        if classify_error(error) in ("api_key", "blocked", "network"):
+            waiting.clear()  # un autre modèle ne ferait pas mieux
+        else:
+            demote(model)
+    raise error
+
+
 def analyze_photos(photos, price, offer_details, api_key):
     """Envoie les photos (JPEG, en octets) à l'IA et renvoie le texte JSON de sa réponse.
     Lève AnalysisError si aucun modèle n'a pu répondre."""
-    started = time.monotonic()
     try:
         client = genai.Client(api_key=api_key, http_options=types.HttpOptions(
             api_version=API_VERSION, timeout=AI_TIMEOUT_SECONDS * 1000))  # en millisecondes
         contents = [build_prompt(price, offer_details)]
         contents += [types.Part.from_bytes(data=photo, mime_type="image/jpeg") for photo in photos]
-        models = models_to_try(available_models(client, api_key))
-        if len(models) == 1:
-            models = models * 2  # aucun secours : une seule nouvelle tentative
-        for i, model in enumerate(models):
+
+        def ask(model):
             try:
                 return ask_model(client, model, contents)
             except Exception as e:
-                kind = classify_error(e)
-                if kind == "model":
+                if classify_error(e) == "model":  # retiré par Google depuis la dernière liste
                     forget_models(api_key)
-                # Jamais de nouvel essai après un délai dépassé ou une erreur réseau : l'appel
-                # a pu aboutir (et être facturé) côté Google.
-                late = time.monotonic() - started > RETRY_WINDOW_SECONDS
-                if kind not in ("overload", "model") or late or i == len(models) - 1:
-                    raise
-                if models[i + 1] == model:
-                    time.sleep(2)
+                raise
+
+        models = models_to_try(available_models(client, api_key))
+        return first_answer(ask, sorted(models, key=is_demoted))
     except AnalysisError:
         raise
     except Exception as e:

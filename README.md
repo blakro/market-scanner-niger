@@ -33,7 +33,7 @@ Au marché de **Katako**, à **Wadata** ou sur **Facebook Marketplace**, ne vous
 * 🕘 **Historique de session** : retrouvez vos 5 dernières analyses, revoyez un rapport ou téléchargez le récapitulatif.
 * 👍 **Avis utilisateur** : donnez votre avis sur chaque verdict ; il est enregistré avec l'analyse pour améliorer l'outil.
 * 🔁 **Reprise en un clic** après une erreur, sans perdre les photos ni le prix saisis.
-* 🧠 **Choix automatique du modèle Gemini** : le modèle Flash stable le plus récent, puis un autre s'il est surchargé ou retiré.
+* 🧠 **Choix automatique du modèle Gemini** : le modèle rapide le plus récent. S'il est retiré, surchargé ou trop lent (plus de 12 secondes), un autre prend le relais.
 * 🎨 **Design moderne** aux couleurs chaudes du Niger, du mobile au grand écran, avec mode sombre automatique et contrastes renforcés pour une lecture en plein soleil.
 
 ## 🚀 Comment l'utiliser ?

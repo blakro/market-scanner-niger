@@ -39,9 +39,10 @@ class FauxGemini:
     une erreur (code HTTP, message) ou une réponse bloquée par les filtres (None)."""
 
     def __init__(self, port=0, bavard=False):
-        self.modeles = ["gemini-3.7-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
+        self.modeles = ["gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-helium",
                         "gemini-2.5-pro", "gemini-4-argon", "gemini-3.8-flash-tts", "gemini-flash-latest"]
-        self.reponse, self.reponses, self.delai, self.erreur_liste = RAPPORT, {}, 0, None
+        self.reponse, self.reponses, self.erreur_liste = RAPPORT, {}, None
+        self.delai, self.delais, self.delai_liste = 0, {}, 0  # secondes (delais : par modèle)
         self.listes, self.analyses = 0, []  # appels reçus : analyses = [(modèle, corps JSON)]
         faux = self
 
@@ -77,6 +78,7 @@ class FauxGemini:
                 if self.refuse():
                     return
                 faux.listes += 1
+                time.sleep(faux.delai_liste)
                 if faux.erreur_liste:
                     return self.erreur(*faux.erreur_liste)
                 self.repondre(200, {"models": [
@@ -93,7 +95,7 @@ class FauxGemini:
                 if bavard:
                     n_photos = len(corps["contents"][0]["parts"]) - 1
                     print(f"Analyse n°{len(faux.analyses)} : {modele}, {n_photos} photo(s)", flush=True)
-                time.sleep(faux.delai)
+                time.sleep(faux.delais.get(modele, faux.delai))
                 reponse = faux.reponses.get(modele, faux.reponse)
                 if callable(reponse):
                     reponse = reponse(corps)
