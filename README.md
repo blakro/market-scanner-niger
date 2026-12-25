@@ -34,6 +34,7 @@ Au marché de **Katako**, à **Wadata** ou sur **Facebook Marketplace**, ne vous
 * 👍 **Avis utilisateur** : donnez votre avis sur chaque verdict ; il est enregistré avec l'analyse pour améliorer l'outil.
 * 🔁 **Reprise en un clic** après une erreur, sans perdre les photos ni le prix saisis.
 * 🧠 **Choix automatique du modèle Gemini** : le modèle rapide le plus récent. S'il est retiré, surchargé ou trop lent (plus de 12 secondes), un autre prend le relais.
+* 🔒 **Ce que deviennent vos photos** : elles sont envoyées à Google Gemini pour l'analyse, puis effacées de l'application à la fin de votre visite. Sur une capture d'écran, masquez les noms et les numéros de téléphone.
 * 🎨 **Design moderne** aux couleurs chaudes du Niger, du mobile au grand écran, avec mode sombre automatique et contrastes renforcés pour une lecture en plein soleil.
 
 ## 🚀 Comment l'utiliser ?
@@ -115,7 +116,7 @@ token_uri = "https://oauth2.googleapis.com/token"
 # ... et les autres champs du fichier JSON
 ```
 
-L'onglet `Sheet1` (créé s'il n'existe pas) contient : `Date` (heure de Niamey), `Type_Meuble`, `Prix_FCFA` (le premier prix annoncé, vide si aucun), `Score_Global`, `Verdict_IA`, `Estimation_Min_FCFA`, `Estimation_Max_FCFA`, `ID_Analyse` et `Avis_Client` (👍/👎, renseigné quand le client donne son avis). Vous pouvez ajouter vos propres colonnes et lignes : l'application n'écrit que dans les cellules de ses analyses.
+Ni les photos ni les précisions du client n'y sont enregistrées. L'onglet `Sheet1` (créé s'il n'existe pas) contient : `Date` (heure de Niamey), `Type_Meuble`, `Prix_FCFA` (le premier prix annoncé, vide si aucun), `Score_Global`, `Verdict_IA`, `Estimation_Min_FCFA`, `Estimation_Max_FCFA`, `ID_Analyse` et `Avis_Client` (👍/👎, renseigné quand le client donne son avis). Vous pouvez ajouter vos propres colonnes et lignes : l'application n'écrit que dans les cellules de ses analyses.
 
 ### Structure du projet
 
